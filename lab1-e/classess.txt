@@ -1,0 +1,87 @@
+import Foundation
+
+// Supporting types to demonstrate optional chaining (R2)
+struct ContactInfo {
+    let email: String?
+}
+
+struct Student {
+    let id: String
+    let name: String
+    let contact: ContactInfo?
+}
+
+let studentMarks: [String: Int] = [
+    "S101": 88,
+    "S102": 95,
+    "S103": 74
+]
+
+// ==========================================
+// R1: Function returning an optional result
+// ==========================================
+func lookupMarks(for studentID: String, in records: [String: Int]) -> Int? {
+    return records[studentID]
+}
+
+// ==========================================
+// R2 & R3: Handling empty text fields & missing keys with guard let
+// ==========================================
+func processSearchInput(_ rawTextField: String?) {
+    // Handle nil or whitespace-only text field gracefully (R3)
+    guard let input = rawTextField?.trimmingCharacters(in: .whitespacesAndNewlines),
+          !input.isEmpty else {
+        print("Input Error: Please enter a valid Student ID.")
+        return
+    }
+
+    // Handle missing dictionary key gracefully (R3)
+    guard let marks = lookupMarks(for: input, in: studentMarks) else {
+        print("Lookup Result: No marks found for student ID '\(input)'.")
+        return
+    }
+
+    print("Lookup Result: Student \(input) scored \(marks) marks.")
+}
+
+// ==========================================
+// Demonstrations
+// ==========================================
+
+// 1. `if let` (R2)
+print("--- if let ---")
+if let marks = lookupMarks(for: "S101", in: studentMarks) {
+    print("S101 marks: \(marks)")
+} else {
+    print("S101 not found.")
+}
+
+// 2. `guard let` with valid, missing key, and empty text field (R2 & R3)
+print("\n--- guard let (Valid, Missing Key, Empty Text Field) ---")
+processSearchInput("S102")   // Valid
+processSearchInput("S999")   // Missing dictionary key
+processSearchInput("   ")    // Empty/whitespace text field
+processSearchInput(nil)      // Nil text field
+
+// 3. Optional chaining + Nil-coalescing operator `??` (R2)
+print("\n--- Optional Chaining & Nil-Coalescing ---")
+let studentWithEmail = Student(
+    id: "S101",
+    name: "Aarav",
+    contact: ContactInfo(email: "AARAV@EXAMPLE.COM")
+)
+let studentWithoutContact = Student(
+    id: "S103",
+    name: "Meera",
+    contact: nil
+)
+
+let email1 = studentWithEmail.contact?.email?.lowercased() ?? "No email on file"
+let email2 = studentWithoutContact.contact?.email?.lowercased() ?? "No email on file"
+
+print("\(studentWithEmail.name) email: \(email1)")
+print("\(studentWithoutContact.name) email: \(email2)")
+
+// Nil-coalescing with dictionary lookup for a missing key
+let fallbackMarks = lookupMarks(for: "S999", in: studentMarks) ?? 0
+print("Fallback marks for S999: \(fallbackMarks)")

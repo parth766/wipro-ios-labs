@@ -1,0 +1,99 @@
+import Foundation
+
+// ==========================================
+// R1: Array of Course Names
+// ==========================================
+var courses = ["Swift Fundamentals", "Data Structures", "iOS UI Design", "Algorithms"]
+
+// Add
+courses.append("Core Data")
+courses.insert("Networking in Swift", at: 1)
+
+// Remove
+if let index = courses.firstIndex(of: "Algorithms") {
+    courses.remove(at: index)
+}
+
+// Sort (alphabetical)
+let sortedCourses = courses.sorted()
+
+// Filter (courses containing "Swift")
+let swiftCourses = courses.filter { $0.localizedCaseInsensitiveContains("Swift") }
+
+// Search
+let searchTarget = "iOS UI Design"
+let isFound = courses.contains(searchTarget)
+
+print("--- R1: Courses Array ---")
+print("All courses (sorted): \(sortedCourses)")
+print("Filtered ('Swift'):   \(swiftCourses)")
+print("Search '\(searchTarget)': \(isFound ? "Found" : "Not found")\n")
+
+
+// ==========================================
+// R2: Set for Unique Student IDs
+// ==========================================
+let rawStudentIDs = ["S101", "S102", "S103", "S101", "S104", "S102", "S105"]
+let uniqueStudentIDs = Set(rawStudentIDs)
+
+print("--- R2: Unique Student IDs ---")
+print("Original count: \(rawStudentIDs.count)")
+print("Unique IDs:     \(uniqueStudentIDs.sorted())")
+print("Unique count:   \(uniqueStudentIDs.count)\n")
+
+
+// ==========================================
+// R3: Dictionary Mapping Student IDs to Marks
+// ==========================================
+let studentMarks: [String: Int] = [
+    "S101": 88,
+    "S102": 95,
+    "S103": 54,
+    "S104": 72,
+    "S105": 48
+]
+
+let passThreshold = 60
+
+// Find the topper
+if let topper = studentMarks.max(by: { $0.value < $1.value }) {
+    print("--- R3: Student Marks ---")
+    print("Topper: \(topper.key) with \(topper.value) marks")
+}
+
+// Find students below threshold
+let belowThreshold = studentMarks.filter { $0.value < passThreshold }
+print("Students below \(passThreshold):")
+for (id, marks) in belowThreshold.sorted(by: { $0.key < $1.key }) {
+    print("  \(id): \(marks)")
+}
+print()
+
+
+// ==========================================
+// R4: Enum with Switch for User-Friendly Labels
+// ==========================================
+enum TaskPriority: CaseIterable {
+    case low
+    case medium
+    case high
+    case critical
+
+    var displayLabel: String {
+        switch self {
+        case .low:
+            return "Low Priority — Handle when time permits"
+        case .medium:
+            return "Medium Priority — Complete this week"
+        case .high:
+            return "High Priority — Needs attention today"
+        case .critical:
+            return "Critical — Drop everything and fix immediately"
+        }
+    }
+}
+
+print("--- R4: Task Priority Labels ---")
+for priority in TaskPriority.allCases {
+    print("\(priority): \(priority.displayLabel)")
+}

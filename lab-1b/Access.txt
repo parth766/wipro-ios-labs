@@ -1,0 +1,145 @@
+import Foundation
+
+public enum BankAccountError: Error, LocalizedError {
+    case invalidAccountHolder
+    case invalidInitialBalance
+    case invalidAmount
+    case insufficientFunds(available: Double, requested: Double)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidAccountHolder:
+            return "Account holder name cannot be empty."
+        case .invalidInitialBalance:
+            return "Initial balance cannot be negative."
+        case .invalidAmount:
+            return "Transaction amount must be greater than zero."
+        case .insufficientFunds(let available, let requested):
+            return "Insufficient funds: tried to withdraw \(requested), but only \(available) is available."
+        }
+    }
+}
+
+public final class BankAccount {
+
+    public let accountHolder: String
+
+    private var balance: Double
+
+
+    fileprivate var transactionCount: Int = 0
+
+    internal let routingCode: String = "BANK-001"
+
+  
+    public var currentBalance: Double {
+        return balance
+    }
+
+    // R2: Reject invalid account setup
+    public init(accountHolder: String, initialBalance: Double = 0.0) throws {
+        let trimmedName = accountHolder.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else {
+            throw BankAccountError.invalidAccountHolder
+        }
+        guard initialBalance >= 0 else {
+            throw BankAccountError.invalidInitialBalance
+        }
+
+        self.accountHolder = trimmedName
+        self.balance = initialBalance
+    }
+
+    public func deposit(_ amount: Double) throws {
+        guard amount > 0 else {
+            throw BankAccountError.invalidAmount
+        }
+        balance += amount
+        recordTransaction()
+    }
+
+    public func withdraw(_ amount: Double) throws {
+        guard amount > 0 else {
+            throw BankAccountError.invalidAmount
+        }
+        guard amount <= balance else {
+            throw BankAccountError.insufficientFunds(available: balance, requested: amount)
+        }
+        balance -= amount
+        recordTransaction()
+    }
+
+    private func recordTransaction() {
+        transactionCount += 1
+    }
+
+    internal func applyMonthlyMaintenanceFee(_ fee: Double) {
+        guard fee > 0, fee <= balance else { return }
+        balance -= fee
+    }
+}
+
+
+internal struct AccountAuditor {
+    static func auditSummary(for account: BankAccount) -> String {
+        // Accessible: `public` (accountHolder, currentBalance), `internal` (routingCode),
+        // and `fileprivate` (transactionCount).
+        // NOT accessible: `private` (account.balance, account.recordTransaction()).
+        return "[\(account.routingCode)] \(account.accountHolder) | Balance: \(account.currentBalance) | Txns: \(account.transactionCount)"
+    }
+}
+2. BankService.swift (Module: BankingCore)
+Swift
+import Foundation
+
+public struct BankService {
+    public static func runMonthlyAudit(on account: BankAccount) -> String {
+
+        account.applyMonthlyMaintenanceFee(5.0)
+
+       
+
+        return AccountAuditor.auditSummary(for: account)
+    }
+}
+3. main.swift (Module: App — External Caller)
+Swift
+import Foundation
+import BankingCore
+
+do {
+
+    let account = try BankAccount(accountHolder: "Aarav", initialBalance: 100.0)
+    try account.deposit(50.0)
+    try account.withdraw(30.0)
+    print("Balance after valid operations: \(account.currentBalance)") // 120.0
+
+  
+
+    // 4. Runtime validation checks (R2)
+    do {
+        _ = try BankAccount(accountHolder: "   ", initialBalance: 10)
+    } catch {
+        print("Rejected invalid setup (name): \(error.localizedDescription)")
+    }
+
+    do {
+        _ = try BankAccount(accountHolder: "Meera", initialBalance: -50)
+    } catch {
+        print("Rejected invalid setup (balance): \(error.localizedDescription)")
+    }
+
+    do {
+        try account.deposit(0)
+    } catch {
+        print("Rejected zero deposit: \(error.localizedDescription)")
+    }
+
+    do {
+        try account.withdraw(500)
+    } catch {
+        print("Rejected overdraft: \(error.localizedDescription)")
+    }
+} catch {
+    print("Unexpected error: \(error.localizedDescription)")
+}

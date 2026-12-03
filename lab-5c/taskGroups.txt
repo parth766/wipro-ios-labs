@@ -1,0 +1,158 @@
+import Foundation
+
+// MARK: - Model & Error
+
+struct CourseDetail: Sendable {
+    let id: String
+    let title: String
+    let credits: Int
+}
+
+enum FetchError: Error, LocalizedError {
+    case courseNotFound(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .courseNotFound(let id):
+            return "Course '\(id)' could not be fetched."
+        }
+    }
+}
+
+// MARK: - R1: Simulate Independent Course Detail Fetches (3–5 IDs)
+
+func fetchCourseDetail(id: String, shouldFail: Bool = false) async throws -> CourseDetail {
+    // Simulated independent network delay (0.4s – 0.8s per course)
+    let delayMs: Int = switch id {
+    case "CS101": 600
+    case "CS102": 500
+    case "CS103": 800
+    case "CS104": 400
+    default: 500
+    }
+
+    try await Task.sleep(for: .milliseconds(delayMs))
+    try Task.checkCancellation()
+
+    if shouldFail {
+        throw FetchError.courseNotFound(id)
+    }
+
+    return CourseDetail(id: id, title: "Course \(id)", credits: 4)
+}
+
+// MARK: - R2: Concurrent Fetch Using TaskGroup
+
+func fetchCoursesConcurrently(ids: [String]) async throws -> [CourseDetail] {
+    try await withThrowingTaskGroup(of: CourseDetail.self) { group in
+        for id in ids {
+            group.addTask {
+                try await fetchCourseDetail(id: id)
+            }
+        }
+
+        var results: [CourseDetail] = []
+        for try await detail in group {
+            results.append(detail)
+        }
+        return results
+    }
+}
+
+// MARK: - R3: Sequential Fetch for Elapsed-Time Comparison
+
+func fetchCoursesSequentially(ids: [String]) async throws -> [CourseDetail] {
+    var results: [CourseDetail] = []
+    for id in ids {
+        let detail = try await fetchCourseDetail(id: id)
+        results.append(detail)
+    }
+    return results
+}
+
+// MARK: - R4: Handling One Child Task Failing (Partial Results vs. Fail-Fast)
+
+/// Policy A — Partial Results (Chosen Default):
+/// Catches each child's error inside the task so one failure never cancels sibling tasks.
+func fetchCoursesPartialResults(
+    ids: [String],
+    failingID: String
+) async -> (succeeded: [CourseDetail], failed: [(String, Error)]) {
+    await withTaskGroup(of: (String, Result<CourseDetail, Error>).self) { group in
+        for id in ids {
+            group.addTask {
+                do {
+                    let detail = try await fetchCourseDetail(id: id, shouldFail: id == failingID)
+                    return (id, .success(detail))
+                } catch {
+                    return (id, .failure(error))
+                }
+            }
+        }
+
+        var succeeded: [CourseDetail] = []
+        var failed: [(String, Error)] = []
+
+        for await (id, result) in group {
+            switch result {
+            case .success(let detail):
+                succeeded.append(detail)
+            case .failure(let error):
+                failed.append((id, error))
+            }
+        }
+        return (succeeded, failed)
+    }
+}
+
+/// Policy B — Fail-Fast:
+/// Uses `withThrowingTaskGroup`; if one child throws, the group cancels remaining children and rethrows.
+func fetchCoursesFailFast(ids: [String], failingID: String) async throws -> [CourseDetail] {
+    try await withThrowingTaskGroup(of: CourseDetail.self) { group in
+        for id in ids {
+            group.addTask {
+                try await fetchCourseDetail(id: id, shouldFail: id == failingID)
+            }
+        }
+
+        var results: [CourseDetail] = []
+        for try await detail in group {
+            results.append(detail)
+        }
+        return results
+    }
+}
+
+// MARK: - Run Demo & Timing Comparison
+
+let courseIDs = ["CS101", "CS102", "CS103", "CS104"]
+let clock = ContinuousClock()
+
+Task {
+    do {
+        // R3: Sequential timing (~2.3s = 600 + 500 + 800 + 400 ms)
+        let seqStart = clock.now
+        let seqResults = try await fetchCoursesSequentially(ids: courseIDs)
+        let seqDuration = seqStart.duration(to: clock.now)
+        print("R3 Sequential: fetched \(seqResults.count) courses in \(seqDuration)")
+
+        // R2 & R3: Concurrent timing (~0.8s = max(600, 500, 800, 400) ms)
+        let concStart = clock.now
+        let concResults = try await fetchCoursesConcurrently(ids: courseIDs)
+        let concDuration = concStart.duration(to: clock.now)
+        print("R3 Concurrent: fetched \(concResults.count) courses in \(concDuration)")
+
+        // R4: Partial results when CS102 fails
+        let partial = await fetchCoursesPartialResults(ids: courseIDs, failingID: "CS102")
+        print("R4 Partial Results -> Succeeded: \(partial.succeeded.map(\.id)), Failed: \(partial.failed.map(\.0))")
+
+        // R4: Fail-fast when CS102 fails
+        do {
+            _ = try await fetchCoursesFailFast(ids: courseIDs, failingID: "CS102")
+        } catch {
+            print("R4 Fail-Fast -> Whole operation failed: \(error.localizedDescription)")
+        }
+    } catch {
+        print("Unexpected error:", error)
+    }
+}

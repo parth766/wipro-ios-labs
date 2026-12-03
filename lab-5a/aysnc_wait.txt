@@ -1,0 +1,189 @@
+import SwiftUI
+
+// MARK: - Model & Error
+
+struct Course: Identifiable, Equatable {
+    let id = UUID()
+    let title: String
+    let instructor: String
+}
+
+enum FetchMode: String, CaseIterable {
+    case success = "Success"
+    case empty = "Empty"
+    case failure = "Failure"
+}
+
+enum CourseServiceError: LocalizedError {
+    case serverUnavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .serverUnavailable:
+            return "Could not reach the course server. Please try again."
+        }
+    }
+}
+
+// MARK: - R1 & R4: Async Fetch Function with Cancellation Checks
+
+struct CourseService {
+    func fetchCourses(mode: FetchMode) async throws -> [Course] {
+        // Simulate a 2-second network delay (automatically throws CancellationError if cancelled)
+        try await Task.sleep(for: .seconds(2))
+
+        // Explicit cancellation check before doing further work
+        try Task.checkCancellation()
+
+        switch mode {
+        case .success:
+            return [
+                Course(title: "Swift Concurrency", instructor: "Prof. Rao"),
+                Course(title: "iOS Architecture", instructor: "Prof. Mehta"),
+                Course(title: "SwiftUI Essentials", instructor: "Prof. Verma")
+            ]
+        case .empty:
+            return []
+        case .failure:
+            throw CourseServiceError.serverUnavailable
+        }
+    }
+}
+
+// MARK: - R3: Explicit UI State Representation
+
+enum LoadState: Equatable {
+    case idle
+    case loading
+    case success([Course])
+    case empty
+    case failure(String)
+}
+
+// MARK: - R2 & R4: ViewModel Managing Task Lifecycle & Cancellation
+
+@MainActor
+final class CourseListViewModel: ObservableObject {
+    @Published private(set) var state: LoadState = .idle
+    @Published var selectedMode: FetchMode = .success
+
+    private let service = CourseService()
+    private var fetchTask: Task<Void, Never>?
+
+    func loadCourses() {
+        // Cancel any in-flight request before starting a new one
+        fetchTask?.cancel()
+        state = .loading
+
+        fetchTask = Task {
+            do {
+                let courses = try await service.fetchCourses(mode: selectedMode)
+
+                // Guard against updating UI if cancelled right after await resumes
+                guard !Task.isCancelled else { return }
+
+                // R2: UI state updates only after the async result is ready
+                state = courses.isEmpty ? .empty : .success(courses)
+            } catch is CancellationError {
+                state = .failure("Fetch was cancelled.")
+            } catch {
+                state = .failure(error.localizedDescription)
+            }
+        }
+    }
+
+    func cancelLoad() {
+        fetchTask?.cancel()
+        fetchTask = nil
+    }
+}
+
+// MARK: - SwiftUI View
+
+struct CourseListView: View {
+    @StateObject private var viewModel = CourseListViewModel()
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                Picker("Simulated Response", selection: $viewModel.selectedMode) {
+                    ForEach(FetchMode.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                HStack(spacing: 12) {
+                    Button("Fetch Courses") {
+                        viewModel.loadCourses()
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button("Cancel", role: .destructive) {
+                        viewModel.cancelLoad()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(viewModel.state != .loading)
+                }
+
+                Divider()
+
+                // R3: Render loading, success, empty, and failure states
+                Group {
+                    switch viewModel.state {
+                    case .idle:
+                        ContentUnavailableView(
+                            "Ready to Load",
+                            systemImage: "book.closed",
+                            description: Text("Tap Fetch Courses to start.")
+                        )
+
+                    case .loading:
+                        VStack(spacing: 12) {
+                            ProgressView()
+                            Text("Fetching courses...")
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxHeight: .infinity)
+
+                    case .success(let courses):
+                        List(courses) { course in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(course.title)
+                                    .font(.headline)
+                                Text(course.instructor)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .listStyle(.plain)
+
+                    case .empty:
+                        ContentUnavailableView(
+                            "No Courses Found",
+                            systemImage: "tray",
+                            description: Text("The catalog is currently empty.")
+                        )
+
+                    case .failure(let message):
+                        ContentUnavailableView(
+                            "Unable to Load",
+                            systemImage: "exclamationmark.triangle",
+                            description: Text(message)
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding()
+            .navigationTitle("Courses")
+            .onDisappear {
+                viewModel.cancelLoad()
+            }
+        }
+    }
+}
+
+#Preview {
+    CourseListView()
+}

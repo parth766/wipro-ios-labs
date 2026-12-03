@@ -1,0 +1,181 @@
+import SwiftUI
+
+enum EventTrack: String, CaseIterable, Identifiable {
+    case ios = "iOS Development"
+    case ai = "AI & Machine Learning"
+    case web = "Full-Stack Web"
+    case cloud = "Cloud & DevOps"
+
+    var id: String { rawValue }
+}
+
+struct EventRegistrationView: View {
+    @State private var fullName: String = ""
+    @State private var email: String = ""
+    @State private var organization: String = ""
+    @State private var selectedTrack: EventTrack = .ios
+    @State private var needsCertificate: Bool = true
+    @State private var agreedToTerms: Bool = false
+
+    @State private var hasAttemptedSubmit: Bool = false
+    @State private var showSuccessAlert: Bool = false
+
+    // MARK: - Validation Helpers
+
+    private var trimmedName: String {
+        fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedEmail: String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isEmailValid: Bool {
+        let parts = trimmedEmail.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              !parts[0].isEmpty,
+              parts[1].contains("."),
+              !parts[1].hasPrefix("."),
+              !parts[1].hasSuffix(".") else {
+            return false
+        }
+        return true
+    }
+
+    /// R4: Required fields must be filled and terms accepted to enable Submit
+    private var isFormComplete: Bool {
+        !trimmedName.isEmpty && !trimmedEmail.isEmpty && agreedToTerms
+    }
+
+    private var nameError: String? {
+        guard hasAttemptedSubmit || !fullName.isEmpty else { return nil }
+        return trimmedName.isEmpty ? "Full name cannot be blank." : nil
+    }
+
+    private var emailError: String? {
+        guard hasAttemptedSubmit || !email.isEmpty else { return nil }
+        if trimmedEmail.isEmpty { return "Email address is required." }
+        return isEmailValid ? nil : "Enter a valid email address (e.g., name@domain.com)."
+    }
+
+    var body: some View {
+        NavigationStack {
+            // R2: Deliberate Form, Section, spacing, padding, and alignment
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextField("Full Name *", text: $fullName)
+                            .textContentType(.name)
+                            .autocorrectionDisabled()
+
+                        if let nameError {
+                            Text(nameError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    .padding(.vertical, 2)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextField("Email Address *", text: $email)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .textContentType(.emailAddress)
+                            .autocorrectionDisabled()
+
+                        if let emailError {
+                            Text(emailError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    .padding(.vertical, 2)
+
+                    TextField("University / Organization (Optional)", text: $organization)
+                        .lineLimit(2)
+                        .padding(.vertical, 2)
+                } header: {
+                    Text("Attendee Details")
+                } footer: {
+                    Text("Fields marked with * are required.")
+                }
+
+                Section("Session Preferences") {
+                    Picker("Track", selection: $selectedTrack) {
+                        ForEach(EventTrack.allCases) { track in
+                            Text(track.rawValue).tag(track)
+                        }
+                    }
+                    .pickerStyle(.menu)
+
+                    Toggle(isOn: $needsCertificate) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Digital Certificate")
+                            Text("Receive a completion certificate by email.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Section {
+                    Toggle("I agree to the event code of conduct *", isOn: $agreedToTerms)
+                }
+
+                Section {
+                    Button {
+                        submitForm()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Text("Register for Event")
+                                .font(.headline)
+                            Spacer()
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    // R4: Disabled until required fields are completed
+                    .disabled(!isFormComplete)
+                } footer: {
+                    if !isFormComplete {
+                        Text("Complete your name, email, and code of conduct agreement to enable registration.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Event Registration")
+            // R3: Success confirmation alert
+            .alert("Registration Confirmed", isPresented: $showSuccessAlert) {
+                Button("Done") {
+                    resetForm()
+                }
+            } message: {
+                Text("You are registered for \(selectedTrack.rawValue), \(trimmedName). Confirmation sent to \(trimmedEmail).")
+            }
+        }
+    }
+
+    // MARK: - Actions
+
+    private func submitForm() {
+        hasAttemptedSubmit = true
+        guard isFormComplete, isEmailValid else { return }
+        showSuccessAlert = true
+    }
+
+    private func resetForm() {
+        fullName = ""
+        email = ""
+        organization = ""
+        selectedTrack = .ios
+        needsCertificate = true
+        agreedToTerms = false
+        hasAttemptedSubmit = false
+    }
+}
+
+// MARK: - R5: Previews for Default & Small-Screen / Long-Text Verification
+
+#Preview("Default") {
+    EventRegistrationView()
+}

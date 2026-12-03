@@ -1,0 +1,64 @@
+import Foundation
+
+// MARK: - R1: Unsafe Counter (Data Race Demonstration)
+
+/// Marked `@unchecked Sendable` ONLY so Swift 6 / strict concurrency allows this
+/// intentionally unsafe class to compile and demonstrate a real data race at runtime.
+final class UnsafeCounter: @unchecked Sendable {
+    var value: Int = 0
+
+    func increment() {
+        value += 1
+    }
+}
+
+// MARK: - R2: Safe Counter Using an Actor
+
+actor SafeCounter {
+    private(set) var value: Int = 0
+
+    func increment() {
+        value += 1
+    }
+}
+
+// MARK: - R3: Sendable Value Type for Crossing Concurrency Boundaries
+
+struct CounterSnapshot: Sendable {
+    let label: String
+    let finalCount: Int
+}
+
+func makeSnapshot(label: String, count: Int) async -> CounterSnapshot {
+    return CounterSnapshot(label: label, finalCount: count)
+}
+
+// MARK: - Run Concurrent Updates (1,000 Parallel Increments Each)
+
+let iterations = 1_000
+
+Task {
+    // 1. Observe the unsafe version (often < 1,000 due to lost updates / data race)
+    let unsafeCounter = UnsafeCounter()
+    await withTaskGroup(of: Void.self) { group in
+        for _ in 0..<iterations {
+            group.addTask {
+                unsafeCounter.increment()
+            }
+        }
+    }
+    let unsafeSnapshot = await makeSnapshot(label: "UnsafeCounter", count: unsafeCounter.value)
+    print("R1 - \(unsafeSnapshot.label): \(unsafeSnapshot.finalCount) / \(iterations) (expected race/lost updates)")
+
+    // 2. Observe the actor-synchronized version (always exactly 1,000)
+    let safeCounter = SafeCounter()
+    await withTaskGroup(of: Void.self) { group in
+        for _ in 0..<iterations {
+            group.addTask {
+                await safeCounter.increment()
+            }
+        }
+    }
+    let safeSnapshot = await makeSnapshot(label: "SafeCounter (Actor)", count: await safeCounter.value)
+    print("R2 - \(safeSnapshot.label): \(safeSnapshot.finalCount) / \(iterations) (always exact)")
+}

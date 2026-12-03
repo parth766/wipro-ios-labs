@@ -1,0 +1,118 @@
+import SwiftUI
+
+// MARK: - Model
+
+struct Book: Identifiable, Hashable {
+    let id = UUID()
+    let title: String
+    let author: String
+    let summary: String
+}
+
+// MARK: - R1: @main App Entry Point & Initial WindowGroup
+
+@main
+struct ReadingListApp: App {
+    var body: some Scene {
+        WindowGroup {
+            BookListView()
+        }
+    }
+}
+
+// MARK: - R2, R3 & R4: NavigationStack, NavigationLink, Toolbar Action & Back-Navigation Path
+
+struct BookListView: View {
+    @State private var books: [Book] = [
+        Book(title: "Swift Programming", author: "A. Sharma", summary: "Core Swift syntax, generics, protocols, and memory management."),
+        Book(title: "SwiftUI in Practice", author: "R. Mehta", summary: "Declarative layouts, state flow, and NavigationStack patterns."),
+        Book(title: "Modern Concurrency", author: "K. Rao", summary: "Structured concurrency with async/await, actors, and Task groups.")
+    ]
+
+    // R4: Explicit navigation path for predictable push & back-navigation
+    @State private var navigationPath = NavigationPath()
+
+    var body: some View {
+        NavigationStack(path: $navigationPath) {
+            List(books) { book in
+                // R2 & R3: Value-based NavigationLink passes the selected Book model
+                NavigationLink(value: book) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(book.title)
+                            .font(.headline)
+                        Text(book.author)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            .navigationTitle("Reading List")
+            // R3: Receive the selected Book model and render its detail view
+            .navigationDestination(for: Book.self) { selectedBook in
+                BookDetailView(book: selectedBook, navigationPath: $navigationPath)
+            }
+            // R4: Toolbar action to add a new book directly from the navigation bar
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        addSampleBook()
+                    } label: {
+                        Label("Add Book", systemImage: "plus")
+                    }
+                }
+            }
+        }
+    }
+
+    private func addSampleBook() {
+        let nextNumber = books.count + 1
+        let newBook = Book(
+            title: "iOS Design Patterns #\(nextNumber)",
+            author: "Editorial Team",
+            summary: "Practical architectural patterns for scalable SwiftUI applications."
+        )
+        books.append(newBook)
+    }
+}
+
+// MARK: - R3 & R4: Detail View Receiving the Selected Model & Popping Back Cleanly
+
+struct BookDetailView: View {
+    let book: Book
+    @Binding var navigationPath: NavigationPath
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(book.title)
+                    .font(.title2.bold())
+
+                Text("By \(book.author)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                Divider()
+
+                Text(book.summary)
+                    .font(.body)
+
+                // R4: Programmatic back-navigation alongside the standard system Back button
+                Button("Back to Reading List") {
+                    if !navigationPath.isEmpty {
+                        navigationPath.removeLast()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .padding(.top, 8)
+            }
+            .padding()
+        }
+        .navigationTitle("Details")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+#Preview {
+    BookListView()
+}

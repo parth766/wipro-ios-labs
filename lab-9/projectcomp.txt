@@ -1,0 +1,137 @@
+import SwiftUI
+import Photos
+
+struct ProfileSettingsView: View {
+    // R3: Feature requiring NO sensitive permissions
+    @State private var displayName: String = "Student Name"
+    @State private var bio: String = "iOS Lab Learner"
+    @State private var accentChoice: String = "Blue"
+
+    // R3 & R4: Optional faculty-approved permission (Photo Library)
+    @State private var photoAuthStatus: PHAuthorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+
+    private let accentOptions = ["Blue", "Indigo", "Teal", "Orange"]
+
+    private var accentColor: Color {
+        switch accentChoice {
+        case "Indigo": return .indigo
+        case "Teal": return .teal
+        case "Orange": return .orange
+        default: return .blue
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                // MARK: - R3: No-Permission Feature
+                Section("Profile Card (No Permissions Required)") {
+                    TextField("Display Name", text: $displayName)
+                    TextField("Short Bio", text: $bio)
+
+                    Picker("Card Accent", selection: $accentChoice) {
+                        ForEach(accentOptions, id: \.self) { colorName in
+                            Text(colorName).tag(colorName)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(displayName.isEmpty ? "Unnamed Student" : displayName)
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                        Text(bio.isEmpty ? "No bio yet" : bio)
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.9))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .background(accentColor.gradient)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
+                // MARK: - R3 & R4: Optional Photo Library Permission
+                Section("Optional: Photo Library Access") {
+                    HStack {
+                        Text("Status")
+                        Spacer()
+                        Text(statusText(for: photoAuthStatus))
+                            .foregroundStyle(statusColor(for: photoAuthStatus))
+                    }
+
+                    switch photoAuthStatus {
+                    case .notDetermined:
+                        Button("Request Photo Library Access") {
+                            requestPhotoAccess()
+                        }
+
+                    case .authorized, .limited:
+                        Label(
+                            photoAuthStatus == .limited
+                            ? "Limited photo access granted."
+                            : "Full photo access granted.",
+                            systemImage: "checkmark.circle.fill"
+                        )
+                        .foregroundStyle(.green)
+
+                    case .denied, .restricted:
+                        // R4: Graceful handling when permission is denied
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Photo access is currently unavailable. You can still use the app normally, or enable access in Settings.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            Button("Open App Settings") {
+                                openAppSettings()
+                            }
+                        }
+                        .padding(.vertical, 4)
+
+                    @unknown default:
+                        Text("Unknown permission state.")
+                    }
+                }
+            }
+            .navigationTitle("App Settings")
+            .onAppear {
+                photoAuthStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            }
+        }
+    }
+
+    private func requestPhotoAccess() {
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { newStatus in
+            DispatchQueue.main.async {
+                photoAuthStatus = newStatus
+            }
+        }
+    }
+
+    private func openAppSettings() {
+        guard let settingsURL = URL(string: UIApplication.openSettingsURLString),
+              UIApplication.shared.canOpenURL(settingsURL) else { return }
+        UIApplication.shared.open(settingsURL)
+    }
+
+    private func statusText(for status: PHAuthorizationStatus) -> String {
+        switch status {
+        case .notDetermined: return "Not Requested"
+        case .authorized: return "Authorized"
+        case .limited: return "Limited"
+        case .denied: return "Denied"
+        case .restricted: return "Restricted"
+        @unknown default: return "Unknown"
+        }
+    }
+
+    private func statusColor(for status: PHAuthorizationStatus) -> Color {
+        switch status {
+        case .authorized, .limited: return .green
+        case .denied, .restricted: return .red
+        default: return .secondary
+        }
+    }
+}
+
+#Preview {
+    ProfileSettingsView()
+}

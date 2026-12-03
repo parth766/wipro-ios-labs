@@ -1,0 +1,531 @@
+import SwiftUI
+
+// MARK: - R2: Model & Validation Helper
+
+enum ExpenseCategory: String, CaseIterable, Identifiable, Codable, Sendable {
+    case food = "Food"
+    case transport = "Transport"
+    case study = "Study"
+    case other = "Other"
+
+    var id: String { rawValue }
+}
+
+struct Expense: Identifiable, Equatable, Hashable, Codable, Sendable {
+    let id: UUID
+    var title: String
+    var amount: Double
+    var category: ExpenseCategory
+    var date: Date
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        amount: Double,
+        category: ExpenseCategory,
+        date: Date = Date()
+    ) {
+        self.id = id
+        self.title = title
+        self.amount = amount
+        self.category = category
+        self.date = date
+    }
+}
+
+enum ExpenseValidationError: LocalizedError, Equatable {
+    case emptyTitle
+    case invalidAmount
+    case amountTooLarge
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyTitle:
+            return "Title cannot be empty."
+        case .invalidAmount:
+            return "Enter an amount greater than 0."
+        case .amountTooLarge:
+            return "Amount cannot exceed 100,000."
+        }
+    }
+}
+
+struct ExpenseValidator {
+    func validate(title: String, amountText: String) throws -> (title: String, amount: Double) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw ExpenseValidationError.emptyTitle
+        }
+
+        guard let amount = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              amount > 0 else {
+            throw ExpenseValidationError.invalidAmount
+        }
+
+        guard amount <= 100_000 else {
+            throw ExpenseValidationError.amountTooLarge
+        }
+
+        return (trimmed, amount)
+    }
+}
+
+// MARK: - R2: Reusable Repository Protocol & Sample Service
+
+protocol ExpenseRepository: Sendable {
+    func fetchExpenses() async throws -> [Expense]
+}
+
+struct SampleExpenseRepository: ExpenseRepository {
+    var shouldFail: Bool = false
+
+    func fetchExpenses() async throws -> [Expense] {
+        try await Task.sleep(for: .milliseconds(300))
+        if shouldFail {
+            throw URLError(.notConnectedToInternet)
+        }
+        return [
+            Expense(title: "Lunch Mess", amount: 180, category: .food),
+            Expense(title: "Auto to Campus", amount: 60, category: .transport),
+            Expense(title: "Swift Book", amount: 850, category: .study)
+        ]
+    }
+}
+
+// MARK: - R2, R3 & R6: ViewModel (Business Rules, Collection Transformations & States)
+
+enum ExpenseListLoadState: Equatable {
+    case idle
+    case loading
+    case loaded
+    case error(String)
+}
+
+@MainActor
+final class ExpenseViewModel: ObservableObject {
+    @Published private(set) var expenses: [Expense] = []
+    @Published private(set) var loadState: ExpenseListLoadState = .idle
+    @Published var selectedCategory: ExpenseCategory? = nil
+    @Published var monthlyBudget: Double = 5_000
+
+    private let repository: ExpenseRepository
+    private let validator: ExpenseValidator
+
+    init(
+        repository: ExpenseRepository = SampleExpenseRepository(),
+        validator: ExpenseValidator = ExpenseValidator()
+    ) {
+        self.repository = repository
+        self.validator = validator
+    }
+
+    // R3: Collection transformations & business rules
+    var filteredExpenses: [Expense] {
+        guard let selectedCategory else { return expenses }
+        return expenses.filter { $0.category == selectedCategory }
+    }
+
+    var totalSpent: Double {
+        expenses.reduce(0) { $0 + $1.amount }
+    }
+
+    var remainingBudget: Double {
+        monthlyBudget - totalSpent
+    }
+
+    var isOverBudget: Bool {
+        totalSpent > monthlyBudget
+    }
+
+    /// Groups expenses by category and sums each category's total (sorted highest first)
+    var categoryTotals: [(category: ExpenseCategory, total: Double)] {
+        let grouped = Dictionary(grouping: expenses, by: \.category)
+        return grouped
+            .map { (category: $0.key, total: $0.value.reduce(0) { $0 + $1.amount }) }
+            .sorted { $0.total > $1.total }
+    }
+
+    func loadExpenses() async {
+        loadState = .loading
+        do {
+            expenses = try await repository.fetchExpenses()
+            loadState = .loaded
+        } catch {
+            loadState = .error(error.localizedDescription)
+        }
+    }
+
+    func addExpense(title: String, amountText: String, category: ExpenseCategory) throws {
+        let validated = try validator.validate(title: title, amountText: amountText)
+        let newExpense = Expense(title: validated.title, amount: validated.amount, category: category)
+        expenses.insert(newExpense, at: 0)
+    }
+
+    func deleteExpense(id: UUID) {
+        expenses.removeAll { $0.id == id }
+    }
+}
+
+// MARK: - App Entry Point
+
+@main
+struct ExpenseTrackerApp: App {
+    @StateObject private var viewModel = ExpenseViewModel()
+
+    var body: some Scene {
+        WindowGroup {
+            TabView {
+                ExpenseListView(viewModel: viewModel)
+                    .tabItem {
+                        Label("Expenses", systemImage: "list.bullet.rectangle")
+                    }
+
+                BudgetSummaryView(viewModel: viewModel)
+                    .tabItem {
+                        Label("Summary", systemImage: "chart.pie")
+                    }
+            }
+        }
+    }
+}
+
+// MARK: - Screen 1: Expense List (Empty & Error States + Navigation)
+
+struct ExpenseListView: View {
+    @ObservedObject var viewModel: ExpenseViewModel
+    @State private var showAddSheet = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                categoryFilterBar
+
+                switch viewModel.loadState {
+                case .idle, .loading:
+                    ProgressView("Loading expenses...")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                case .error(let message):
+                    ContentUnavailableView {
+                        Label("Could Not Load Expenses", systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text(message)
+                    } actions: {
+                        Button("Retry") {
+                            Task { await viewModel.loadExpenses() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+
+                case .loaded:
+                    if viewModel.filteredExpenses.isEmpty {
+                        ContentUnavailableView(
+                            "No Expenses Found",
+                            systemImage: "tray",
+                            description: Text("Tap + to add an expense or clear the category filter.")
+                        )
+                    } else {
+                        List {
+                            ForEach(viewModel.filteredExpenses) { expense in
+                                NavigationLink(value: expense) {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(expense.title)
+                                                .font(.headline)
+                                            Text(expense.category.rawValue)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Text("₹\(expense.amount, specifier: "%.2f")")
+                                            .font(.subheadline.bold())
+                                    }
+                                }
+                            }
+                            .onDelete { offsets in
+                                for index in offsets {
+                                    let target = viewModel.filteredExpenses[index]
+                                    viewModel.deleteExpense(id: target.id)
+                                }
+                            }
+                        }
+                        .listStyle(.plain)
+                    }
+                }
+            }
+            .navigationTitle("Expenses")
+            .navigationDestination(for: Expense.self) { expense in
+                ExpenseDetailView(expense: expense, viewModel: viewModel)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showAddSheet = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                }
+            }
+            .sheet(isPresented: $showAddSheet) {
+                AddExpenseView(viewModel: viewModel)
+            }
+            .task {
+                if viewModel.loadState == .idle {
+                    await viewModel.loadExpenses()
+                }
+            }
+        }
+    }
+
+    private var categoryFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                filterChip(title: "All", isSelected: viewModel.selectedCategory == nil) {
+                    viewModel.selectedCategory = nil
+                }
+                ForEach(ExpenseCategory.allCases) { category in
+                    filterChip(title: category.rawValue, isSelected: viewModel.selectedCategory == category) {
+                        viewModel.selectedCategory = category
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func filterChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(isSelected ? Color.accentColor : Color(.secondarySystemBackground))
+            .foregroundStyle(isSelected ? .white : .primary)
+            .clipShape(Capsule())
+    }
+}
+
+// MARK: - Screen 2: Add Expense Form (Input Validation)
+
+struct AddExpenseView: View {
+    @ObservedObject var viewModel: ExpenseViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var title: String = ""
+    @State private var amountText: String = ""
+    @State private var category: ExpenseCategory = .food
+    @State private var validationError: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Expense Details") {
+                    TextField("Title (e.g., Coffee)", text: $title)
+                    TextField("Amount (₹)", text: $amountText)
+                        .keyboardType(.decimalPad)
+
+                    Picker("Category", selection: $category) {
+                        ForEach(ExpenseCategory.allCases) { item in
+                            Text(item.rawValue).tag(item)
+                        }
+                    }
+                }
+
+                if let validationError {
+                    Section {
+                        Text(validationError)
+                            .foregroundStyle(.red)
+                            .font(.footnote)
+                    }
+                }
+            }
+            .navigationTitle("Add Expense")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        do {
+                            try viewModel.addExpense(title: title, amountText: amountText, category: category)
+                            dismiss()
+                        } catch {
+                            validationError = error.localizedDescription
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Screen 3: Expense Detail View
+
+struct ExpenseDetailView: View {
+    let expense: Expense
+    @ObservedObject var viewModel: ExpenseViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Form {
+            Section("Overview") {
+                LabeledContent("Title", value: expense.title)
+                LabeledContent("Category", value: expense.category.rawValue)
+                LabeledContent("Amount", value: String(format: "₹%.2f", expense.amount))
+                LabeledContent("Date", value: expense.date.formatted(date: .abbreviated, time: .shortened))
+            }
+
+            Section {
+                Button("Delete Expense", role: .destructive) {
+                    viewModel.deleteExpense(id: expense.id)
+                    dismiss()
+                }
+            }
+        }
+        .navigationTitle("Expense Details")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Screen 4: Budget Summary View (Business Rules & Category Breakdown)
+
+struct BudgetSummaryView: View {
+    @ObservedObject var viewModel: ExpenseViewModel
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Monthly Budget") {
+                    LabeledContent("Budget", value: String(format: "₹%.2f", viewModel.monthlyBudget))
+                    LabeledContent("Total Spent", value: String(format: "₹%.2f", viewModel.totalSpent))
+                    LabeledContent("Remaining", value: String(format: "₹%.2f", viewModel.remainingBudget))
+                        .foregroundStyle(viewModel.isOverBudget ? .red : .green)
+                }
+
+                Section("Spending by Category") {
+                    if viewModel.categoryTotals.isEmpty {
+                        Text("No expenses recorded yet.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(viewModel.categoryTotals, id: \.category) { entry in
+                            LabeledContent(entry.category.rawValue, value: String(format: "₹%.2f", entry.total))
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Summary")
+        }
+    }
+    import XCTest
+// @testable import YourAppModuleName
+
+@MainActor
+final class ExpenseTrackerTests: XCTestCase {
+    private struct FakeExpenseRepository: ExpenseRepository {
+        let result: Result<[Expense], Error>
+        func fetchExpenses() async throws -> [Expense] {
+            try result.get()
+        }
+    }
+
+    // 1. Validation: valid input
+    func testValidator_withValidTitleAndAmount_returnsTrimmedValues() throws {
+        let validator = ExpenseValidator()
+        let result = try validator.validate(title: "  Books  ", amountText: "450.5")
+        XCTAssertEqual(result.title, "Books")
+        XCTAssertEqual(result.amount, 450.5, accuracy: 0.001)
+    }
+
+    // 2. Validation: empty title
+    func testValidator_withEmptyTitle_throwsEmptyTitleError() {
+        let validator = ExpenseValidator()
+        XCTAssertThrowsError(try validator.validate(title: "   ", amountText: "100")) { error in
+            XCTAssertEqual(error as? ExpenseValidationError, .emptyTitle)
+        }
+    }
+
+    // 3. Validation: non-positive amount
+    func testValidator_withZeroOrNegativeAmount_throwsInvalidAmountError() {
+        let validator = ExpenseValidator()
+        XCTAssertThrowsError(try validator.validate(title: "Coffee", amountText: "0")) { error in
+            XCTAssertEqual(error as? ExpenseValidationError, .invalidAmount)
+        }
+        XCTAssertThrowsError(try validator.validate(title: "Coffee", amountText: "-25")) { error in
+            XCTAssertEqual(error as? ExpenseValidationError, .invalidAmount)
+        }
+    }
+
+    // 4. Validation: upper boundary exceeded
+    func testValidator_withAmountAboveLimit_throwsAmountTooLargeError() {
+        let validator = ExpenseValidator()
+        XCTAssertThrowsError(try validator.validate(title: "Laptop", amountText: "150000")) { error in
+            XCTAssertEqual(error as? ExpenseValidationError, .amountTooLarge)
+        }
+    }
+
+    // 5. ViewModel: loading success
+    func testLoadExpenses_whenRepositorySucceeds_populatesExpensesAndSetsLoaded() async {
+        let sample = [Expense(title: "Lunch", amount: 120, category: .food)]
+        let vm = ExpenseViewModel(repository: FakeExpenseRepository(result: .success(sample)))
+
+        await vm.loadExpenses()
+
+        XCTAssertEqual(vm.loadState, .loaded)
+        XCTAssertEqual(vm.expenses.count, 1)
+    }
+
+    // 6. ViewModel: loading failure sets error state
+    func testLoadExpenses_whenRepositoryFails_setsErrorState() async {
+        let vm = ExpenseViewModel(repository: FakeExpenseRepository(result: .failure(URLError(.timedOut))))
+
+        await vm.loadExpenses()
+
+        guard case .error(let message) = vm.loadState else {
+            return XCTFail("Expected .error state, got \(vm.loadState)")
+        }
+        XCTAssertFalse(message.isEmpty)
+    }
+
+    // 7. Business rule: totalSpent, remainingBudget, and isOverBudget
+    func testBudgetCalculations_whenTotalExceedsBudget_flagsOverBudget() throws {
+        let vm = ExpenseViewModel(repository: FakeExpenseRepository(result: .success([])))
+        vm.monthlyBudget = 500
+
+        try vm.addExpense(title: "Textbooks", amountText: "400", category: .study)
+        XCTAssertFalse(vm.isOverBudget)
+        XCTAssertEqual(vm.remainingBudget, 100, accuracy: 0.001)
+
+        try vm.addExpense(title: "Dinner", amountText: "250", category: .food)
+        XCTAssertTrue(vm.isOverBudget)
+        XCTAssertEqual(vm.totalSpent, 650, accuracy: 0.001)
+        XCTAssertEqual(vm.remainingBudget, -150, accuracy: 0.001)
+    }
+
+    // 8. Collection transformation: category filtering & grouped totals
+    func testCategoryFilteringAndTotals_returnsAccurateGroupedSums() throws {
+        let vm = ExpenseViewModel(repository: FakeExpenseRepository(result: .success([])))
+        try vm.addExpense(title: "Tea", amountText: "40", category: .food)
+        try vm.addExpense(title: "Lunch", amountText: "160", category: .food)
+        try vm.addExpense(title: "Bus", amountText: "50", category: .transport)
+
+        vm.selectedCategory = .food
+        XCTAssertEqual(vm.filteredExpenses.count, 2)
+
+        let totals = vm.categoryTotals
+        XCTAssertEqual(totals.first?.category, .food)
+        XCTAssertEqual(totals.first?.total ?? 0, 200, accuracy: 0.001)
+    }
+
+    // 9. ViewModel: delete expense removes matching ID
+    func testDeleteExpense_removesTargetExpenseFromList() throws {
+        let vm = ExpenseViewModel(repository: FakeExpenseRepository(result: .success([])))
+        try vm.addExpense(title: "Pen", amountText: "20", category: .study)
+        let idToDelete = try XCTUnwrap(vm.expenses.first?.id)
+
+        vm.deleteExpense(id: idToDelete)
+
+        XCTAssertTrue(vm.expenses.isEmpty)
+    }
+}
+
+}

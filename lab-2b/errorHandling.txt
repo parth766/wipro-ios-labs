@@ -1,0 +1,93 @@
+import Foundation
+
+// MARK: - R1: ValidationError Enum
+
+enum ValidationError: Error {
+    case emptyName
+    case invalidMark(Int)
+    case invalidID(String)
+}
+
+struct Student {
+    let id: String
+    let name: String
+    let mark: Int
+}
+
+// MARK: - R2: Throwing Student-Registration Function
+
+func registerStudent(id: String, name: String, mark: Int) throws -> Student {
+    let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedName.isEmpty else {
+        throw ValidationError.emptyName
+    }
+
+    guard (0...100).contains(mark) else {
+        throw ValidationError.invalidMark(mark)
+    }
+
+    let trimmedID = id.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Expects a non-empty alphanumeric ID of at least 4 characters (e.g., "STU101")
+    let isAlphanumeric = trimmedID.allSatisfy { $0.isLetter || $0.isNumber }
+    guard trimmedID.count >= 4 && isAlphanumeric else {
+        throw ValidationError.invalidID(id)
+    }
+
+    return Student(id: trimmedID, name: trimmedName, mark: mark)
+}
+
+// MARK: - R3 & R5: Safe do/catch Handling (No Crashes on Invalid Input)
+
+func attemptRegistration(id: String, name: String, mark: Int) {
+    do {
+        let student = try registerStudent(id: id, name: name, mark: mark)
+        print("Registered: \(student.name) (ID: \(student.id), Mark: \(student.mark))")
+    } catch ValidationError.emptyName {
+        print("Registration failed: Student name cannot be empty.")
+    } catch ValidationError.invalidMark(let badMark) {
+        print("Registration failed: Mark \(badMark) is out of range. Enter a value between 0 and 100.")
+    } catch ValidationError.invalidID(let badID) {
+        print("Registration failed: ID '\(badID)' is invalid. Use at least 4 alphanumeric characters.")
+    } catch {
+        print("Registration failed with an unexpected error: \(error.localizedDescription)")
+    }
+}
+
+// Test valid and expected invalid inputs (app continues running without crashing)
+attemptRegistration(id: "STU101", name: "Aarav", mark: 92)      // Success
+attemptRegistration(id: "STU102", name: "   ", mark: 85)        // emptyName
+attemptRegistration(id: "STU103", name: "Riya", mark: 115)      // invalidMark
+attemptRegistration(id: "12!", name: "Kabir", mark: 78)         // invalidID
+
+// MARK: - R4: Comparing throws, Optional Return, and Result
+
+// 1. Optional Return (loses the reason for failure)
+func registerStudentOptional(id: String, name: String, mark: Int) -> Student? {
+    return try? registerStudent(id: id, name: name, mark: mark)
+}
+
+// 2. Result Return (explicitly carries either Student or ValidationError)
+func registerStudentResult(id: String, name: String, mark: Int) -> Result<Student, ValidationError> {
+    let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedName.isEmpty else { return .failure(.emptyName) }
+    guard (0...100).contains(mark) else { return .failure(.invalidMark(mark)) }
+
+    let trimmedID = id.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmedID.count >= 4, trimmedID.allSatisfy({ $0.isLetter || $0.isNumber }) else {
+        return .failure(.invalidID(id))
+    }
+
+    return .success(Student(id: trimmedID, name: trimmedName, mark: mark))
+}
+
+// Usage comparison:
+let optionalStudent = registerStudentOptional(id: "STU104", name: "", mark: 80)
+print("R4 Optional:", optionalStudent == nil ? "Failed (reason unknown)" : "Success")
+
+let resultStudent = registerStudentResult(id: "STU104", name: "", mark: 80)
+switch resultStudent {
+case .success(let student):
+    print("R4 Result: Registered \(student.name)")
+case .failure(let error):
+    print("R4 Result: Failed with \(error)")
+}

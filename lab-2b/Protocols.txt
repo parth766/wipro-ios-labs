@@ -1,0 +1,108 @@
+import Foundation
+
+// MARK: - R1: Sort a List of Students with a Closure
+
+struct Student {
+    let name: String
+    let marks: Int
+}
+
+let students = [
+    Student(name: "Riya", marks: 88),
+    Student(name: "Aarav", marks: 92),
+    Student(name: "Kabir", marks: 79),
+    Student(name: "Diya", marks: 95)
+]
+
+let sortedByMarks = students.sorted(by: { (lhs: Student, rhs: Student) -> Bool in
+    return lhs.marks > rhs.marks
+})
+
+print("R1 - Sorted by marks:", sortedByMarks.map { "\($0.name): \($0.marks)" })
+
+// MARK: - R2: Function Accepting a Completion Closure After a Simulated Operation
+
+func fetchStudentReport(for studentName: String, completion: (Result<String, Error>) -> Void) {
+    print("R2 - Starting report generation for \(studentName)...")
+    // Simulate a brief operation
+    Thread.sleep(forTimeInterval: 0.5)
+    let report = "Report ready for \(studentName): Status = Passed"
+    completion(.success(report))
+}
+
+fetchStudentReport(for: "Aarav") { result in
+    switch result {
+    case .success(let message):
+        print("R2 - Completion called:", message)
+    case .failure(let error):
+        print("R2 - Error:", error.localizedDescription)
+    }
+}
+
+// MARK: - R3: Trailing-Closure Syntax, Shorthand Argument Names, and Explicit Rewrite
+
+// 1. Trailing-closure syntax + shorthand argument names ($0, $1)
+let topStudentsShorthand = students
+    .filter { $0.marks >= 85 }
+    .sorted { $0.marks > $1.marks }
+
+// 2. Same logic rewritten with explicit parameter names
+let topStudentsExplicit = students
+    .filter { student in
+        student.marks >= 85
+    }
+    .sorted { firstStudent, secondStudent in
+        firstStudent.marks > secondStudent.marks
+    }
+
+print("R3 - Shorthand:", topStudentsShorthand.map { $0.name })
+print("R3 - Explicit:", topStudentsExplicit.map { $0.name })
+
+// MARK: - R4: Counter Closure (Captured State)
+
+func makeCounter(startAt initialValue: Int = 0, step: Int = 1) -> () -> Int {
+    var count = initialValue
+    return {
+        count += step
+        return count
+    }
+}
+
+let counterA = makeCounter()
+print("R4 - counterA:", counterA(), counterA(), counterA()) // 1, 2, 3
+
+let counterB = makeCounter(startAt: 10, step: 5)
+print("R4 - counterB:", counterB(), counterB()) // 15, 20
+
+// MARK: - R5: Avoiding Retain Cycles with [weak self]
+
+class SessionManager {
+    let sessionID: String
+    var onSessionEnd: (() -> Void)?
+
+    init(sessionID: String) {
+        self.sessionID = sessionID
+        print("R5 - SessionManager \(sessionID) initialized")
+    }
+
+    func configureCleanup() {
+        // Using [weak self] prevents SessionManager -> onSessionEnd -> SessionManager strong reference cycle
+        onSessionEnd = { [weak self] in
+            guard let self = self else {
+                print("R5 - SessionManager was already deallocated")
+                return
+            }
+            print("R5 - Cleaning up session \(self.sessionID)")
+        }
+    }
+
+    deinit {
+        print("R5 - SessionManager \(sessionID) deallocated cleanly (no retain cycle)")
+    }
+}
+
+do {
+    let manager = SessionManager(sessionID: "S-101")
+    manager.configureCleanup()
+    manager.onSessionEnd?()
+} // `manager` leaves scope here and `deinit` runs immediately

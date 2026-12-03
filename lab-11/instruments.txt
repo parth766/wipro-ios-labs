@@ -1,0 +1,91 @@
+import SwiftUI
+
+struct LogEntry: Identifiable {
+    let id: Int
+    let title: String
+    let timestamp: Date
+}
+
+// MARK: - R1: Repeatable Workload (1,500 Rows)
+
+struct ProfilingListView: View {
+    // Flip to `true` for R5 (after recording your R3 baseline with `false`)
+    private let useOptimizedFormatter = false
+
+    private let entries: [LogEntry] = {
+        let now = Date()
+        return (0..<1_500).map { index in
+            LogEntry(
+                id: index,
+                title: "Event Record #\(index)",
+                timestamp: now.addingTimeInterval(Double(-index * 90))
+            )
+        }
+    }()
+
+    // R5: Targeted improvement — allocate DateFormatter once instead of per row
+    private static let sharedFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .medium
+        return formatter
+    }()
+
+    var body: some View {
+        NavigationStack {
+            List(entries) { entry in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.title)
+                        .font(.headline)
+                    Text(formattedDate(entry.timestamp))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
+            }
+            .navigationTitle(useOptimizedFormatter ? "Optimized List" : "Baseline List")
+        }
+    }
+
+    private func formattedDate(_ date: Date) -> String {
+        if useOptimizedFormatter {
+            // R5: Reuses the cached formatter (minimal CPU & allocations)
+            return Self.sharedFormatter.string(from: date)
+        } else {
+            // R4: Baseline issue — recreates DateFormatter on every single row render
+            let formatter = DateFormatter()
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .medium
+            return formatter.string(from: date)
+        }
+    }
+}
+
+#Preview {
+    ProfilingListView()
+    ## Performance Profiling Report
+
+### Test Conditions (R1 & R6)
+- **Device / Simulator:** [e.g., iPhone 16 Simulator, iOS 18.x]
+- **Build Configuration:** Release (launched via Xcode Product → Profile)
+- **Instruments Used (R2):** Time Profiler & Allocations
+- **Repeatable Workload:** Scroll `ProfilingListView` (1,500 rows) down and up continuously for 10 seconds.
+
+### Baseline Observation (R3)
+- **Peak / Average CPU (Time Profiler):** [e.g., XX%]
+- **Heaviest App Function:** `ProfilingListView.formattedDate(_:)` → `DateFormatter.init()` ([e.g., XX ms / XX% self+children])
+- **Transient Allocations (Allocations):** [e.g., XXX `DateFormatter` / ICU objects created during scroll]
+
+### Issue Investigated (R4)
+- **Category:** Unnecessary repeated work & excessive allocations.
+- **Root Cause:** A new `DateFormatter` was instantiated inside `formattedDate(_:)` on every row render during scrolling.
+
+### Targeted Improvement & Re-Measurement (R5)
+- **Change Made:** Cached a single `static let sharedFormatter: DateFormatter` and reused it across all rows (`useOptimizedFormatter = true`).
+- **Post-Fix CPU (Time Profiler):** [e.g., XX%]
+- **Post-Fix Heaviest Function Time:** [e.g., XX ms]
+- **Post-Fix Allocations:** [e.g., 1 `DateFormatter` instance total]
+
+### Conclusion (R6)
+- Only state what the recorded numbers show (e.g., *"Under the same 10-second scroll workload on iPhone 16 Simulator, `DateFormatter` allocations dropped from [X] to 1 and time spent in `formattedDate(_:)` dropped from [X] ms to [Y] ms. Overall visual smoothness on the simulator appeared similar/improved, and real-device testing would be needed for battery or thermal conclusions."*).
+}

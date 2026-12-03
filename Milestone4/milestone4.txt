@@ -1,0 +1,283 @@
+import SwiftUI
+
+// MARK: - Model
+
+struct CourseItem: Identifiable, Hashable {
+    let id = UUID()
+    let title: String
+    let category: String
+    let summary: String
+}
+
+extension CourseItem {
+    static let sampleData: [CourseItem] = [
+        CourseItem(title: "SwiftUI Fundamentals", category: "iOS", summary: "Stacks, lists, NavigationStack, and state-driven UI."),
+        CourseItem(title: "Swift Concurrency", category: "iOS", summary: "async/await, Task groups, actors, and Sendable."),
+        CourseItem(title: "Applied AI Systems", category: "AI", summary: "Prompting, RAG pipelines, and evaluation workflows.")
+    ]
+}
+
+// MARK: - App Entry Point
+
+@main
+struct CourseHubApp: App {
+    var body: some Scene {
+        WindowGroup {
+            MainTabView()
+        }
+    }
+}
+
+// MARK: - Root Container Keeping Two Views in Sync via @State & @Binding (R2)
+
+struct MainTabView: View {
+    @State private var courses: [CourseItem] = CourseItem.sampleData
+    @State private var favouriteIDs: Set<UUID> = []
+
+    var body: some View {
+        TabView {
+            CourseListView(courses: courses, favouriteIDs: $favouriteIDs)
+                .tabItem {
+                    Label("Courses", systemImage: "book")
+                }
+
+            FavouritesView(courses: courses, favouriteIDs: $favouriteIDs)
+                .tabItem {
+                    Label("Favourites", systemImage: "heart.fill")
+                }
+                .badge(favouriteIDs.count)
+
+            EnrollmentFormView()
+                .tabItem {
+                    Label("Register", systemImage: "doc.text")
+                }
+        }
+    }
+}
+
+// MARK: - R1 & R2: List-Detail Flow Using NavigationStack + Synced Favourites
+
+struct CourseListView: View {
+    let courses: [CourseItem]
+    @Binding var favouriteIDs: Set<UUID>
+
+    var body: some View {
+        NavigationStack {
+            List(courses) { course in
+                NavigationLink(value: course) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(course.title)
+                                .font(.headline)
+                            Text(course.category)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: favouriteIDs.contains(course.id) ? "heart.fill" : "heart")
+                            .foregroundStyle(favouriteIDs.contains(course.id) ? .red : .secondary)
+                    }
+                }
+            }
+            .navigationTitle("Courses")
+            .navigationDestination(for: CourseItem.self) { course in
+                CourseDetailView(course: course, favouriteIDs: $favouriteIDs)
+            }
+        }
+    }
+}
+
+struct CourseDetailView: View {
+    let course: CourseItem
+    @Binding var favouriteIDs: Set<UUID>
+
+    private var isFavourite: Bool {
+        favouriteIDs.contains(course.id)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(course.title)
+                .font(.title2.bold())
+
+            Text(course.category)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            Divider()
+
+            Text(course.summary)
+                .font(.body)
+
+            Button {
+                if isFavourite {
+                    favouriteIDs.remove(course.id)
+                } else {
+                    favouriteIDs.insert(course.id)
+                }
+            } label: {
+                Label(
+                    isFavourite ? "Remove from Favourites" : "Add to Favourites",
+                    systemImage: isFavourite ? "heart.slash.fill" : "heart.fill"
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(isFavourite ? .red : .blue)
+            .padding(.top, 8)
+
+            Spacer()
+        }
+        .padding()
+        .navigationTitle("Details")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - R2: Second View Synced with the Same Favourites State
+
+struct FavouritesView: View {
+    let courses: [CourseItem]
+    @Binding var favouriteIDs: Set<UUID>
+
+    private var favouriteCourses: [CourseItem] {
+        courses.filter { favouriteIDs.contains($0.id) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            if favouriteCourses.isEmpty {
+                ContentUnavailableView(
+                    "No Favourites Yet",
+                    systemImage: "heart",
+                    description: Text("Tap a course and add it to favourites to see it here.")
+                )
+                .navigationTitle("Favourites")
+            } else {
+                List(favouriteCourses) { course in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(course.title)
+                                .font(.headline)
+                            Text(course.category)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(role: .destructive) {
+                            favouriteIDs.remove(course.id)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                .navigationTitle("Favourites")
+            }
+        }
+    }
+}
+
+// MARK: - R3: Validated Form with Loading, Success, and Error States
+
+enum FormSubmissionState: Equatable {
+    case idle
+    case loading
+    case success(String)
+    case error(String)
+}
+
+struct EnrollmentFormView: View {
+    @State private var name: String = ""
+    @State private var email: String = ""
+    @State private var simulateFailure: Bool = false
+    @State private var submissionState: FormSubmissionState = .idle
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var isEmailValid: Bool {
+        let parts = trimmedEmail.split(separator: "@", omittingEmptySubsequences: false)
+        return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !parts[1].hasPrefix(".") && !parts[1].hasSuffix(".")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Student Details") {
+                    TextField("Full Name", text: $name)
+                        .textContentType(.name)
+                    TextField("Email Address", text: $email)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .textContentType(.emailAddress)
+                    Toggle("Simulate Network Error", isOn: $simulateFailure)
+                }
+
+                Section {
+                    Button {
+                        Task { await submitForm() }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if submissionState == .loading {
+                                ProgressView()
+                            } else {
+                                Text("Submit Registration")
+                                    .font(.headline)
+                            }
+                            Spacer()
+                        }
+                    }
+                    .disabled(submissionState == .loading)
+                }
+
+                // R3: Status feedback banner for error / success states
+                Section("Status") {
+                    switch submissionState {
+                    case .idle:
+                        Text("Fill out the form and tap Submit.")
+                            .foregroundStyle(.secondary)
+                    case .loading:
+                        Label("Submitting registration...", systemImage: "clock")
+                            .foregroundStyle(.blue)
+                    case .success(let message):
+                        Label(message, systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    case .error(let message):
+                        Label(message, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle("Register")
+        }
+    }
+
+    @MainActor
+    private func submitForm() async {
+        guard !trimmedName.isEmpty else {
+            submissionState = .error("Please enter your full name.")
+            return
+        }
+        guard isEmailValid else {
+            submissionState = .error("Please enter a valid email address.")
+            return
+        }
+
+        submissionState = .loading
+        try? await Task.sleep(for: .seconds(1))
+
+        if simulateFailure {
+            submissionState = .error("Server unreachable. Please try again.")
+        } else {
+            submissionState = .success("Registered \(trimmedName) (\(trimmedEmail)).")
+            name = ""
+            email = ""
+        }
+    }
+}
+
+#Preview {
+    MainTabView()
+}

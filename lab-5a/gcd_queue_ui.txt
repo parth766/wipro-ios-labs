@@ -1,0 +1,109 @@
+import SwiftUI
+
+// MARK: - Shared Lifecycle Logger
+
+enum LifecycleLogger {
+    static func log(_ event: String) {
+        let timestamp = Date().formatted(date: .omitted, time: .standard)
+        print("[\(timestamp)] \(event)")
+    }
+}
+
+// MARK: - R1: App / Scene Lifecycle Logging
+
+@main
+struct LifecycleDemoApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        LifecycleLogger.log("App: init()")
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            HomeView()
+        }
+        .onChange(of: scenePhase) { oldPhase, newPhase in
+            LifecycleLogger.log("ScenePhase changed: \(oldPhase) -> \(newPhase)")
+            switch newPhase {
+            case .active:
+                LifecycleLogger.log("Scene: became active (foreground & interactive)")
+            case .inactive:
+                LifecycleLogger.log("Scene: became inactive (transitioning / app switcher)")
+            case .background:
+                LifecycleLogger.log("Scene: moved to background")
+            @unknown default:
+                break
+            }
+        }
+    }
+}
+
+// MARK: - R2, R3, R4, R5: First Screen (HomeView)
+
+struct HomeView: View {
+    @State private var lastRefreshedAt: String = "Never"
+    @State private var appearanceCount: Int = 0
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                Text("Home Screen")
+                    .font(.largeTitle)
+                    .bold()
+
+                Text("Appearances: \(appearanceCount)")
+                    .font(.headline)
+
+                Text("Last lightweight refresh: \(lastRefreshedAt)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                NavigationLink("Go to Detail Screen") {
+                    DetailView()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding()
+            .navigationTitle("Home")
+            // R2 & R4: Lightweight refresh placed in onAppear
+            .onAppear {
+                appearanceCount += 1
+                LifecycleLogger.log("HomeView: onAppear (count: \(appearanceCount))")
+                refreshLightweightData()
+            }
+            .onDisappear {
+                LifecycleLogger.log("HomeView: onDisappear")
+            }
+        }
+    }
+
+    // R4: Fast, idempotent refresh safe to run on every appearance
+    private func refreshLightweightData() {
+        lastRefreshedAt = Date().formatted(date: .omitted, time: .standard)
+        LifecycleLogger.log("HomeView: refreshed lightweight timestamp -> \(lastRefreshedAt)")
+    }
+}
+
+// MARK: - R2 & R3: Second Screen (DetailView)
+
+struct DetailView: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("Detail Screen")
+                .font(.title)
+                .bold()
+            Text("Navigate back to observe HomeView appearing again.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding()
+        .navigationTitle("Detail")
+        .onAppear {
+            LifecycleLogger.log("DetailView: onAppear")
+        }
+        .onDisappear {
+            LifecycleLogger.log("DetailView: onDisappear")
+        }
+    }
+}

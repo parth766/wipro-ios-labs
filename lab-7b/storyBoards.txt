@@ -1,0 +1,186 @@
+import UIKit
+
+// MARK: - Model
+
+struct CourseItem {
+    let code: String
+    let title: String
+    let instructor: String
+    let summary: String
+}
+
+// MARK: - R1 & R3: List Screen (UITableView + UINavigationController Push)
+
+final class CourseListViewController: UIViewController {
+    private let courses: [CourseItem] = [
+        CourseItem(code: "CS301", title: "iOS App Development", instructor: "Prof. Mehta", summary: "UIKit, SwiftUI, Auto Layout, and navigation patterns."),
+        CourseItem(code: "CS302", title: "Operating Systems", instructor: "Prof. Rao", summary: "Processes, threads, scheduling, and memory management."),
+        CourseItem(code: "CS303", title: "Database Systems", instructor: "Prof. Verma", summary: "Relational modeling, indexing, and transactions.")
+    ]
+
+    private let tableView: UITableView = {
+        let tv = UITableView(frame: .zero, style: .insetGrouped)
+        tv.translatesAutoresizingMaskIntoConstraints = false
+        return tv
+    }()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Courses"
+        view.backgroundColor = .systemBackground
+        setupTableView()
+    }
+
+    private func setupTableView() {
+        tableView.dataSource = self
+        tableView.delegate = self
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "CourseCell")
+
+        view.addSubview(tableView)
+        NSLayoutConstraint.activate([
+            tableView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+    }
+}
+
+extension CourseListViewController: UITableViewDataSource, UITableViewDelegate {
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        courses.count
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "CourseCell", for: indexPath)
+        let course = courses[indexPath.row]
+
+        var content = cell.defaultContentConfiguration()
+        content.text = course.title
+        content.secondaryText = "\(course.code) • \(course.instructor)"
+        cell.contentConfiguration = content
+        cell.accessoryType = .disclosureIndicator
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+
+        // R2: Pass the selected model directly via initializer (no global variables)
+        let selectedCourse = courses[indexPath.row]
+        let detailVC = CourseDetailViewController(course: selectedCourse)
+
+        // R3 & R5: Safely unwrap navigationController instead of force-unwrapping
+        if let navController = navigationController {
+            navController.pushViewController(detailVC, animated: true)
+        } else {
+            // Safe fallback if this screen was not embedded in a UINavigationController
+            present(UINavigationController(rootViewController: detailVC), animated: true)
+        }
+    }
+}
+
+// MARK: - R1, R2, R3 & R5: Detail Screen
+
+final class CourseDetailViewController: UIViewController {
+    private let course: CourseItem
+
+    private let codeLabel: UILabel = {
+        let label = UILabel()
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        label.textColor = .secondaryLabel
+        return label
+    }()
+
+    private let titleLabel: UILabel = {
+        let label = UILabel()
+        label.font = .preferredFont(forTextStyle: .title1)
+        label.numberOfLines = 0
+        return label
+    }()
+
+    private let instructorLabel: UILabel = {
+        let label = UILabel()
+        label.font = .preferredFont(forTextStyle: .headline)
+        return label
+    }()
+
+    private let summaryLabel: UILabel = {
+        let label = UILabel()
+        label.font = .preferredFont(forTextStyle: .body)
+        label.numberOfLines = 0
+        return label
+    }()
+
+    private let backButton: UIButton = {
+        var config = UIButton.Configuration.borderedProminent()
+        config.title = "Back to List"
+        return UIButton(configuration: config)
+    }()
+
+    // R2: Dependency injection via custom initializer
+    init(course: CourseItem) {
+        self.course = course
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    // R5: Safe fallback instead of crashing if instantiated unexpectedly from a storyboard
+    required init?(coder: NSCoder) {
+        self.course = CourseItem(
+            code: "N/A",
+            title: "Unavailable Course",
+            instructor: "Unknown",
+            summary: "No course data was provided."
+        )
+        super.init(coder: coder)
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = course.code
+        view.backgroundColor = .systemBackground
+        setupLayout()
+        configureContent()
+        backButton.addTarget(self, action: #selector(didTapBack), for: .touchUpInside)
+    }
+
+    private func setupLayout() {
+        let stack = UIStackView(arrangedSubviews: [
+            codeLabel,
+            titleLabel,
+            instructorLabel,
+            summaryLabel,
+            backButton
+        ])
+        stack.axis = .vertical
+        stack.spacing = 14
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20)
+        ])
+    }
+
+    private func configureContent() {
+        codeLabel.text = course.code
+        titleLabel.text = course.title
+        instructorLabel.text = "Instructor: \(course.instructor)"
+        summaryLabel.text = course.summary
+    }
+
+    // R3: Pop back to the list screen (or dismiss if presented modally)
+    @objc private func didTapBack() {
+        if let navController = navigationController, navController.viewControllers.count > 1 {
+            navController.popViewController(animated: true)
+        } else {
+            dismiss(animated: true)
+        }
+    }
+}
+
+#Preview {
+    UINavigationController(rootViewController: CourseListViewController())
+}

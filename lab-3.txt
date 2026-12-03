@@ -1,0 +1,102 @@
+import SwiftUI
+
+struct GreetingSwiftUIView: View {
+    @State private var nameInput: String = ""
+    @State private var resultText: String = "Enter your name above."
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Welcome")
+                .font(.largeTitle)
+                .bold()
+
+            TextField("Enter your name", text: $nameInput)
+                .textFieldStyle(.roundedBorder)
+
+            Button("Greet") {
+                let trimmed = nameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                resultText = trimmed.isEmpty ? "Please enter a name." : "Hello, \(trimmed)!"
+            }
+            .buttonStyle(.borderedProminent)
+
+            Text(resultText)
+                .font(.headline)
+                .foregroundStyle(.secondary)
+        }
+        .padding(24)
+    }
+}
+
+#Preview {
+    GreetingSwiftUIView()
+}
+import UIKit
+
+final class GreetingViewController: UIViewController {
+    private let titleLabel: UILabel = {
+        let label = UILabel()
+        label.text = "Welcome"
+        label.font = .boldSystemFont(ofSize: 34)
+        label.textAlignment = .center
+        return label
+    }()
+
+    private let nameTextField: UITextField = {
+        let textField = UITextField()
+        textField.placeholder = "Enter your name"
+        textField.borderStyle = .roundedRect
+        return textField
+    }()
+
+    private let greetButton: UIButton = {
+        var config = UIButton.Configuration.filled()
+        config.title = "Greet"
+        return UIButton(configuration: config)
+    }()
+
+    private let resultLabel: UILabel = {
+        let label = UILabel()
+        label.text = "Enter your name above."
+        label.font = .preferredFont(forTextStyle: .headline)
+        label.textColor = .secondaryLabel
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        return label
+    }()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        setupLayout()
+        greetButton.addTarget(self, action: #selector(didTapGreet), for: .touchUpInside)
+    }
+
+    private func setupLayout() {
+        let stackView = UIStackView(arrangedSubviews: [
+            titleLabel,
+            nameTextField,
+            greetButton,
+            resultLabel
+        ])
+        stackView.axis = .vertical
+        stackView.spacing = 16
+        stackView.translatesAutoresizingMaskIntoConstraints = false
+
+        view.addSubview(stackView)
+
+        NSLayoutConstraint.activate([
+            stackView.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            stackView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            stackView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24)
+        ])
+    }
+
+    @objc private func didTapGreet() {
+        let trimmed = (nameTextField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        resultLabel.text = trimmed.isEmpty ? "Please enter a name." : "Hello, \(trimmed)!"
+    }
+}
+
+#Preview {
+    GreetingViewController()
+}

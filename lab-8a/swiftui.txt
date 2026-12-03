@@ -1,0 +1,267 @@
+import SwiftUI
+
+// MARK: - Model
+
+struct Course: Identifiable, Hashable {
+    let id = UUID()
+    let title: String
+    let category: String
+    let instructor: String
+    let duration: String
+    let summary: String
+    let accentColor: Color
+}
+
+extension Course {
+    static let sampleCourses: [Course] = [
+        Course(
+            title: "SwiftUI Essentials",
+            category: "iOS",
+            instructor: "Prof. Mehta",
+            duration: "6 weeks",
+            summary: "Build declarative interfaces using stacks, lists, navigation, and state management.",
+            accentColor: .blue
+        ),
+        Course(
+            title: "Concurrency in Swift",
+            category: "iOS",
+            instructor: "Prof. Rao",
+            duration: "4 weeks",
+            summary: "Master async/await, Task groups, actors, and Sendable safety.",
+            accentColor: .indigo
+        ),
+        Course(
+            title: "Applied Machine Learning",
+            category: "AI",
+            instructor: "Prof. Verma",
+            duration: "8 weeks",
+            summary: "Explore supervised learning, evaluation metrics, and practical model deployment.",
+            accentColor: .purple
+        ),
+        Course(
+            title: "Cloud Backend Systems",
+            category: "Backend",
+            instructor: "Prof. Nair",
+            duration: "6 weeks",
+            summary: "Design scalable REST APIs, databases, and distributed caching layers.",
+            accentColor: .teal
+        )
+    ]
+}
+
+// MARK: - R1, R2, R4 & R5: Main Course Explorer Screen
+
+struct CourseExplorerView: View {
+    @State private var courses: [Course]
+    @State private var selectedCategory: String = "All"
+
+    private let categories = ["All", "iOS", "AI", "Backend", "Design"]
+
+    init(courses: [Course] = Course.sampleCourses) {
+        _courses = State(initialValue: courses)
+    }
+
+    private var filteredCourses: [Course] {
+        guard selectedCategory != "All" else { return courses }
+        return courses.filter { $0.category == selectedCategory }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                CategoryFilterBar(
+                    categories: categories,
+                    selectedCategory: $selectedCategory
+                )
+
+                // R5: Empty state when no courses match or catalog is empty
+                if filteredCourses.isEmpty {
+                    CourseEmptyStateView(selectedCategory: selectedCategory) {
+                        selectedCategory = "All"
+                        if courses.isEmpty {
+                            courses = Course.sampleCourses
+                        }
+                    }
+                } else {
+                    // R2: List displaying extracted CourseCardView subviews
+                    List(filteredCourses) { course in
+                        NavigationLink(value: course) {
+                            CourseCardView(course: course)
+                        }
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("Course Explorer")
+            .navigationDestination(for: Course.self) { course in
+                CourseDetailView(course: course)
+            }
+        }
+    }
+}
+
+// MARK: - R2 & R4: Extracted Reusable Subviews
+
+/// Uses ScrollView + HStack for horizontal category selection
+struct CategoryFilterBar: View {
+    let categories: [String]
+    @Binding var selectedCategory: String
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(categories, id: \.self) { category in
+                    CategoryBadge(
+                        title: category,
+                        isSelected: selectedCategory == category
+                    )
+                    .onTapGesture {
+                        selectedCategory = category
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+    }
+}
+
+struct CategoryBadge: View {
+    let title: String
+    let isSelected: Bool
+
+    var body: some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(isSelected ? Color.accentColor : Color(.secondarySystemBackground))
+            .foregroundStyle(isSelected ? .white : .primary)
+            .clipShape(Capsule())
+    }
+}
+
+/// Uses ZStack, VStack, and HStack to build a reusable course card
+struct CourseCardView: View {
+    let course: Course
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(course.title)
+                    .font(.headline)
+                    .padding(.trailing, 64)
+
+                HStack(spacing: 12) {
+                    Label(course.instructor, systemImage: "person.fill")
+                    Label(course.duration, systemImage: "clock")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Color(.secondarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            Text(course.category)
+                .font(.caption2.bold())
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(course.accentColor.opacity(0.18))
+                .foregroundStyle(course.accentColor)
+                .clipShape(Capsule())
+                .padding(10)
+        }
+    }
+}
+
+/// R5: Dedicated empty state subview
+struct CourseEmptyStateView: View {
+    let selectedCategory: String
+    let onReset: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("No Courses Available", systemImage: "book.closed")
+        } description: {
+            Text(
+                selectedCategory == "All"
+                ? "There are currently no courses in the catalog."
+                : "No courses found under the \(selectedCategory) category."
+            )
+        } actions: {
+            Button("Show All Courses", action: onReset)
+                .buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - R1 & R2: Detail Screen (ScrollView + ZStack + VStack + HStack)
+
+struct CourseDetailView: View {
+    let course: Course
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                ZStack(alignment: .bottomLeading) {
+                    RoundedRectangle(cornerRadius: 16)
+                        .fill(course.accentColor.gradient)
+                        .frame(height: 150)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(course.category.uppercased())
+                            .font(.caption.bold())
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(.ultraThinMaterial)
+                            .clipShape(Capsule())
+
+                        Text(course.title)
+                            .font(.title2.bold())
+                            .foregroundStyle(.white)
+                    }
+                    .padding(16)
+                }
+
+                HStack(spacing: 16) {
+                    Label(course.instructor, systemImage: "person.circle")
+                    Label(course.duration, systemImage: "calendar")
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+                Divider()
+
+                Text("About this Course")
+                    .font(.headline)
+
+                Text(course.summary)
+                    .font(.body)
+            }
+            .padding(16)
+        }
+        .navigationTitle("Course Details")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - R3: Previews for Layout Iteration (Populated, Empty, Detail)
+
+#Preview("Course Explorer") {
+    CourseExplorerView()
+}
+
+#Preview("Empty State") {
+    CourseExplorerView(courses: [])
+}
+
+#Preview("Course Detail") {
+    NavigationStack {
+        CourseDetailView(course: Course.sampleCourses[0])
+    }
+}

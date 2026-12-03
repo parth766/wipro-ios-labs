@@ -1,0 +1,266 @@
+import SwiftUI
+
+// MARK: - Models & Service Protocol
+
+struct TaskRecord: Identifiable, Equatable, Sendable {
+    let id: UUID
+    var title: String
+    var categoryID: String
+    var isCompleted: Bool
+}
+
+struct CategoryRecord: Equatable, Sendable {
+    let id: String
+    let name: String
+}
+
+/// Combined result from the two independent data sources
+struct TaskDisplayItem: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let title: String
+    let categoryName: String
+    var isCompleted: Bool
+}
+
+enum TaskServiceError: LocalizedError, Equatable {
+    case networkFailure
+
+    var errorDescription: String? {
+        "Unable to sync tasks right now. Please try again."
+    }
+}
+
+protocol TaskDataProviding: Sendable {
+    func fetchTasks() async throws -> [TaskRecord]
+    func fetchCategories() async throws -> [CategoryRecord]
+}
+
+// MARK: - Simulated Service (Two Independent Async Data Sources)
+
+struct MockTaskService: TaskDataProviding {
+    var shouldFail: Bool = false
+
+    func fetchTasks() async throws -> [TaskRecord] {
+        try await Task.sleep(for: .milliseconds(900))
+        try Task.checkCancellation()
+        if shouldFail { throw TaskServiceError.networkFailure }
+        return [
+            TaskRecord(id: UUID(), title: "Finish MVVM Refactor", categoryID: "dev", isCompleted: false),
+            TaskRecord(id: UUID(), title: "Write Unit Tests", categoryID: "qa", isCompleted: true),
+            TaskRecord(id: UUID(), title: "Prepare Viva Notes", categoryID: "study", isCompleted: false)
+        ]
+    }
+
+    func fetchCategories() async throws -> [CategoryRecord] {
+        try await Task.sleep(for: .milliseconds(700))
+        try Task.checkCancellation()
+        return [
+            CategoryRecord(id: "dev", name: "Engineering"),
+            CategoryRecord(id: "qa", name: "Testing"),
+            CategoryRecord(id: "study", name: "Coursework")
+        ]
+    }
+}
+
+// MARK: - R3: Screen State
+
+enum TaskScreenState: Equatable {
+    case idle
+    case loading
+    case success([TaskDisplayItem])
+    case error(String)
+    case cancelled
+}
+
+// MARK: - R1, R2, R3: ViewModel (@MainActor for Safe UI State Updates)
+
+@MainActor
+final class TaskBoardViewModel: ObservableObject {
+    @Published private(set) var state: TaskScreenState = .idle
+
+    private let service: TaskDataProviding
+    private var loadTask: Task<Void, Never>?
+
+    init(service: TaskDataProviding = MockTaskService()) {
+        self.service = service
+    }
+
+    func loadBoard() {
+        loadTask?.cancel()
+        state = .loading
+
+        loadTask = Task {
+            await performConcurrentLoad()
+        }
+    }
+
+    /// Exposed internally so unit tests can await completion directly
+    func performConcurrentLoad() async {
+        state = .loading
+        do {
+            // R2: Fetch two independent data sources concurrently
+            async let tasksRequest = service.fetchTasks()
+            async let categoriesRequest = service.fetchCategories()
+
+            let (tasks, categories) = try await (tasksRequest, categoriesRequest)
+            try Task.checkCancellation()
+
+            // Combine results using a category lookup dictionary
+            let categoryMap = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
+            let combined = tasks.map { task in
+                TaskDisplayItem(
+                    id: task.id,
+                    title: task.title,
+                    categoryName: categoryMap[task.categoryID] ?? "General",
+                    isCompleted: task.isCompleted
+                )
+            }
+
+            state = .success(combined)
+        } catch is CancellationError {
+            state = .cancelled
+        } catch {
+            state = .error(error.localizedDescription)
+        }
+    }
+
+    func cancelLoad() {
+        loadTask?.cancel()
+        loadTask = nil
+    }
+
+    func toggleCompletion(for id: UUID) {
+        guard case .success(var items) = state,
+              let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].isCompleted.toggle()
+        state = .success(items)
+    }
+}
+
+// MARK: - SwiftUI View
+
+struct TaskBoardView: View {
+    @StateObject private var viewModel = TaskBoardViewModel()
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    Button("Load Tasks") {
+                        viewModel.loadBoard()
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button("Cancel", role: .destructive) {
+                        viewModel.cancelLoad()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(viewModel.state != .loading)
+                }
+
+                Divider()
+
+                switch viewModel.state {
+                case .idle:
+                    ContentUnavailableView("No Data Loaded", systemImage: "checklist", description: Text("Tap Load Tasks to begin."))
+                case .loading:
+                    ProgressView("Loading tasks & categories...")
+                        .frame(maxHeight: .infinity)
+                case .success(let items):
+                    List(items) { item in
+                        HStack {
+                            Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(item.isCompleted ? .green : .secondary)
+                            VStack(alignment: .leading) {
+                                Text(item.title)
+                                    .strikethrough(item.isCompleted)
+                                Text(item.categoryName)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            viewModel.toggleCompletion(for: item.id)
+                        }
+                    }
+                    .listStyle(.plain)
+                case .error(let message):
+                    ContentUnavailableView("Error", systemImage: "exclamationmark.triangle", description: Text(message))
+                case .cancelled:
+                    ContentUnavailableView("Cancelled", systemImage: "xmark.circle", description: Text("The fetch was cancelled."))
+                }
+            }
+            .padding()
+            .navigationTitle("Task Board")
+        }
+    }
+
+    import XCTest
+
+@MainActor
+final class TaskBoardViewModelTests: XCTestCase {
+    struct StubService: TaskDataProviding {
+        var tasks: [TaskRecord] = []
+        var categories: [CategoryRecord] = []
+        var shouldFail = false
+        var delayMs: Int = 0
+
+        func fetchTasks() async throws -> [TaskRecord] {
+            if delayMs > 0 { try await Task.sleep(for: .milliseconds(delayMs)) }
+            if shouldFail { throw TaskServiceError.networkFailure }
+            return tasks
+        }
+
+        func fetchCategories() async throws -> [CategoryRecord] {
+            if delayMs > 0 { try await Task.sleep(for: .milliseconds(delayMs)) }
+            return categories
+        }
+    }
+
+    func testConcurrentLoadCombinesTasksAndCategories() async {
+        let taskID = UUID()
+        let stub = StubService(
+            tasks: [TaskRecord(id: taskID, title: "Ship Feature", categoryID: "eng", isCompleted: false)],
+            categories: [CategoryRecord(id: "eng", name: "Engineering")]
+        )
+        let vm = TaskBoardViewModel(service: stub)
+
+        await vm.performConcurrentLoad()
+
+        guard case .success(let items) = vm.state else {
+            return XCTFail("Expected .success, got \(vm.state)")
+        }
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items[0].categoryName, "Engineering")
+    }
+
+    func testLoadFailureSetsErrorState() async {
+        let vm = TaskBoardViewModel(service: StubService(shouldFail: true))
+        await vm.performConcurrentLoad()
+
+        guard case .error(let message) = vm.state else {
+            return XCTFail("Expected .error, got \(vm.state)")
+        }
+        XCTAssertFalse(message.isEmpty)
+    }
+
+    func testToggleCompletionFlipsTaskState() async {
+        let taskID = UUID()
+        let stub = StubService(
+            tasks: [TaskRecord(id: taskID, title: "Review PR", categoryID: "eng", isCompleted: false)],
+            categories: [CategoryRecord(id: "eng", name: "Engineering")]
+        )
+        let vm = TaskBoardViewModel(service: stub)
+        await vm.performConcurrentLoad()
+
+        vm.toggleCompletion(for: taskID)
+
+        if case .success(let items) = vm.state {
+            XCTAssertTrue(items[0].isCompleted)
+        } else {
+            XCTFail("Expected .success after toggle")
+        }
+    }
+}
+}

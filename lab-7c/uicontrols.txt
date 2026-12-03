@@ -1,0 +1,291 @@
+import UIKit
+
+// MARK: - R1, R2, R3, R5: Main Controls Screen
+
+final class PreferencesViewController: UIViewController {
+    private let scrollView: UIScrollView = {
+        let sv = UIScrollView()
+        sv.translatesAutoresizingMaskIntoConstraints = false
+        sv.keyboardDismissMode = .interactive
+        return sv
+    }()
+
+    private let contentStack: UIStackView = {
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 16
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        return stack
+    }()
+
+    // R1: Five UIKit controls (UITextField, UISegmentedControl, UISwitch, UISlider, UIButton)
+    private let titleTextField: UITextField = {
+        let tf = UITextField()
+        tf.placeholder = "Session Title (e.g., Study Block)"
+        tf.borderStyle = .roundedRect
+        tf.returnKeyType = .done
+        return tf
+    }()
+
+    private let modeSegment: UISegmentedControl = {
+        let sc = UISegmentedControl(items: ["Focus", "Review", "Practice"])
+        sc.selectedSegmentIndex = 0
+        return sc
+    }()
+
+    private let reminderSwitch: UISwitch = {
+        let sw = UISwitch()
+        sw.isOn = true
+        return sw
+    }()
+
+    private let durationSlider: UISlider = {
+        let slider = UISlider()
+        slider.minimumValue = 15
+        slider.maximumValue = 120
+        slider.value = 45
+        return slider
+    }()
+
+    private let nextScreenButton: UIButton = {
+        var config = UIButton.Configuration.filled()
+        config.title = "Open Preview Screen (Test Lifecycle)"
+        return UIButton(configuration: config)
+    }()
+
+    private let resetButton: UIButton = {
+        var config = UIButton.Configuration.bordered()
+        config.title = "Reset Defaults"
+        return UIButton(configuration: config)
+    }()
+
+    // R2: Summary Panel
+    private let summaryContainer: UIView = {
+        let view = UIView()
+        view.backgroundColor = .secondarySystemBackground
+        view.layer.cornerRadius = 12
+        return view
+    }()
+
+    private let summaryLabel: UILabel = {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.font = .preferredFont(forTextStyle: .body)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
+    // MARK: - R3: View Controller Lifecycle Logging
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        print("[PreferencesVC] viewDidLoad")
+        title = "Session Setup"
+        view.backgroundColor = .systemBackground
+
+        setupLayout()
+        wireControls()
+        configureKeyboardDismissal()
+        updateSummaryPanel()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        print("[PreferencesVC] viewWillAppear")
+        // Lightweight refresh whenever returning to this screen
+        updateSummaryPanel()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        print("[PreferencesVC] viewDidAppear")
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        print("[PreferencesVC] viewWillDisappear")
+        view.endEditing(true)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        print("[PreferencesVC] viewDidDisappear")
+    }
+
+    // MARK: - Layout & Wiring
+
+    private func setupLayout() {
+        let switchRow = UIStackView(arrangedSubviews: [makeLabel("Enable Reminder"), reminderSwitch])
+        switchRow.axis = .horizontal
+        switchRow.alignment = .center
+
+        summaryContainer.addSubview(summaryLabel)
+        NSLayoutConstraint.activate([
+            summaryLabel.topAnchor.constraint(equalTo: summaryContainer.topAnchor, constant: 14),
+            summaryLabel.leadingAnchor.constraint(equalTo: summaryContainer.leadingAnchor, constant: 14),
+            summaryLabel.trailingAnchor.constraint(equalTo: summaryContainer.trailingAnchor, constant: -14),
+            summaryLabel.bottomAnchor.constraint(equalTo: summaryContainer.bottomAnchor, constant: -14)
+        ])
+
+        let arrangedViews: [UIView] = [
+            makeLabel("Session Title"),
+            titleTextField,
+            makeLabel("Mode"),
+            modeSegment,
+            switchRow,
+            makeLabel("Duration (15–120 mins)"),
+            durationSlider,
+            makeLabel("Live Summary"),
+            summaryContainer,
+            nextScreenButton,
+            resetButton
+        ]
+        arrangedViews.forEach { contentStack.addArrangedSubview($0) }
+
+        view.addSubview(scrollView)
+        scrollView.addSubview(contentStack)
+
+        // R5: Pin scrollView bottom to keyboardLayoutGuide.topAnchor so layout adapts cleanly
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 20),
+            contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 20),
+            contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -20),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -20),
+            contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -40)
+        ])
+    }
+
+    private func makeLabel(_ text: String) -> UILabel {
+        let label = UILabel()
+        label.text = text
+        label.font = .preferredFont(forTextStyle: .headline)
+        return label
+    }
+
+    private func wireControls() {
+        titleTextField.delegate = self
+        titleTextField.addTarget(self, action: #selector(controlDidChange), for: .editingChanged)
+        modeSegment.addTarget(self, action: #selector(controlDidChange), for: .valueChanged)
+        reminderSwitch.addTarget(self, action: #selector(controlDidChange), for: .valueChanged)
+        durationSlider.addTarget(self, action: #selector(controlDidChange), for: .valueChanged)
+        nextScreenButton.addTarget(self, action: #selector(didTapNextScreen), for: .touchUpInside)
+        resetButton.addTarget(self, action: #selector(didTapReset), for: .touchUpInside)
+    }
+
+    private func configureKeyboardDismissal() {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
+        tap.cancelsTouchesInView = false
+        view.addGestureRecognizer(tap)
+    }
+
+    // MARK: - Actions & R2 Summary Update
+
+    @objc private func controlDidChange() {
+        updateSummaryPanel()
+    }
+
+    @objc private func didTapReset() {
+        titleTextField.text = ""
+        modeSegment.selectedSegmentIndex = 0
+        reminderSwitch.isOn = true
+        durationSlider.value = 45
+        updateSummaryPanel()
+    }
+
+    @objc private func didTapNextScreen() {
+        let summaryText = summaryLabel.text ?? ""
+        let previewVC = SummaryPreviewViewController(summaryText: summaryText)
+        navigationController?.pushViewController(previewVC, animated: true)
+    }
+
+    @objc private func dismissKeyboard() {
+        view.endEditing(true)
+    }
+
+    private func updateSummaryPanel() {
+        let titleText = (titleTextField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayTitle = titleText.isEmpty ? "Untitled Session" : titleText
+        let mode = modeSegment.titleForSegment(at: modeSegment.selectedSegmentIndex) ?? "Focus"
+        let reminder = reminderSwitch.isOn ? "On" : "Off"
+        let minutes = Int(durationSlider.value.rounded())
+
+        summaryLabel.text = """
+        Title: \(displayTitle)
+        Mode: \(mode)
+        Reminder: \(reminder)
+        Duration: \(minutes) minutes
+        """
+    }
+}
+
+extension PreferencesViewController: UITextFieldDelegate {
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        return true
+    }
+}
+
+// MARK: - R3: Second Screen for Navigation Lifecycle Logging
+
+final class SummaryPreviewViewController: UIViewController {
+    private let summaryText: String
+
+    init(summaryText: String) {
+        self.summaryText = summaryText
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        self.summaryText = "No summary provided."
+        super.init(coder: coder)
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        print("[SummaryPreviewVC] viewDidLoad")
+        title = "Preview"
+        view.backgroundColor = .systemBackground
+
+        let label = UILabel()
+        label.text = summaryText
+        label.numberOfLines = 0
+        label.font = .preferredFont(forTextStyle: .title3)
+        label.translatesAutoresizingMaskIntoConstraints = false
+
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
+            label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20)
+        ])
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        print("[SummaryPreviewVC] viewWillAppear")
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        print("[SummaryPreviewVC] viewDidAppear")
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        print("[SummaryPreviewVC] viewWillDisappear")
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        print("[SummaryPreviewVC] viewDidDisappear")
+    }
+}
+
+#Preview {
+    UINavigationController(rootViewController: PreferencesViewController())
+}

@@ -1,0 +1,107 @@
+import Foundation
+
+// MARK: - R1 & R5: Core Utility Functions (Clear Parameter Labels & Return Types)
+
+func calculateMean(of numbers: [Double]) -> Double? {
+    guard !numbers.isEmpty else { return nil }
+    let total = numbers.reduce(0, +)
+    return total / Double(numbers.count)
+}
+
+func findMaximum(in numbers: [Double]) -> Double? {
+    return numbers.max()
+}
+
+func isValidEmail(_ input: String) -> Bool {
+    let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    let parts = trimmed.split(separator: "@", omittingEmptySubsequences: false)
+    guard parts.count == 2,
+          !parts[0].isEmpty,
+          parts[1].contains("."),
+          !parts[1].hasPrefix("."),
+          !parts[1].hasSuffix(".") else {
+        return false
+    }
+    return true
+}
+
+func formatDisplayName(firstName: String, lastName: String) -> String {
+    let cleanFirst = firstName.trimmingCharacters(in: .whitespacesAndNewlines).capitalized
+    let cleanLast = lastName.trimmingCharacters(in: .whitespacesAndNewlines).capitalized
+    return "\(cleanFirst) \(cleanLast)".trimmingCharacters(in: .whitespaces)
+}
+
+// MARK: - R2: Transactions Pipeline (filter, map, reduce)
+
+enum TransactionType {
+    case income
+    case expense
+}
+
+struct Transaction {
+    let title: String
+    let amount: Double
+    let type: TransactionType
+}
+
+/// Higher-order function solution: filters expenses, applies a 5% fee/tax transform, and sums the total.
+func calculateTotalExpensesHOF(from transactions: [Transaction], taxRate: Double = 0.05) -> Double {
+    return transactions
+        .filter { $0.type == .expense }
+        .map { $0.amount * (1 + taxRate) }
+        .reduce(0, +)
+}
+
+// MARK: - R3: Multi-Criteria Sorting (Marks, then Name for Ties)
+
+struct Student {
+    let name: String
+    let marks: Int
+}
+
+/// Sorts students by marks (highest first), breaking ties alphabetically by name.
+func sortStudents(_ students: [Student]) -> [Student] {
+    return students.sorted { lhs, rhs in
+        if lhs.marks != rhs.marks {
+            return lhs.marks > rhs.marks
+        }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
+}
+
+// MARK: - R4: Loop-Based Equivalent for Comparison
+
+func calculateTotalExpensesLoop(from transactions: [Transaction], taxRate: Double = 0.05) -> Double {
+    var total = 0.0
+    for transaction in transactions {
+        if transaction.type == .expense {
+            let transformedAmount = transaction.amount * (1 + taxRate)
+            total += transformedAmount
+        }
+    }
+    return total
+}
+
+// MARK: - Example Usage
+
+let scores = [82.0, 91.5, 76.0, 95.0]
+print("Mean:", calculateMean(of: scores) ?? 0)
+print("Max:", findMaximum(in: scores) ?? 0)
+print("Valid Email:", isValidEmail("student@university.edu"))
+print("Display Name:", formatDisplayName(firstName: "  parth ", lastName: "sharma "))
+
+let transactions = [
+    Transaction(title: "Stipend", amount: 15000, type: .income),
+    Transaction(title: "Groceries", amount: 2400, type: .expense),
+    Transaction(title: "Gym Membership", amount: 1200, type: .expense)
+]
+print("Total Expenses (HOF):", calculateTotalExpensesHOF(from: transactions))
+print("Total Expenses (Loop):", calculateTotalExpensesLoop(from: transactions))
+
+let students = [
+    Student(name: "Riya", marks: 88),
+    Student(name: "Aarav", marks: 92),
+    Student(name: "Kabir", marks: 88),
+    Student(name: "Diya", marks: 95)
+]
+print("Sorted Students:", sortStudents(students).map { "\($0.name): \($0.marks)" })

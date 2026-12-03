@@ -1,0 +1,68 @@
+import XCTest
+
+final class RegistrationFormUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launch()
+    }
+
+    // R1, R2, R4: Launch app, enter valid form data, submit, and wait for visible result
+    func testSubmittingValidForm_displaysConfirmationMessage() {
+        let nameField = app.textFields["nameTextField"]
+        let emailField = app.textFields["emailTextField"]
+        let submitButton = app.buttons["submitButton"]
+
+        // R4: Wait for elements instead of using fixed sleep()
+        XCTAssertTrue(nameField.waitForExistence(timeout: 3), "Name text field should appear.")
+        nameField.tap()
+        nameField.typeText("Aarav Sharma")
+
+        XCTAssertTrue(emailField.waitForExistence(timeout: 3), "Email text field should appear.")
+        emailField.tap()
+        emailField.typeText("aarav@university.edu")
+
+        XCTAssertTrue(submitButton.waitForExistence(timeout: 3), "Submit button should appear.")
+        submitButton.tap()
+
+        let resultLabel = app.staticTexts["resultLabel"]
+        XCTAssertTrue(resultLabel.waitForExistence(timeout: 3), "Confirmation message should be visible after submit.")
+        XCTAssertEqual(resultLabel.label, "Registered Aarav Sharma (aarav@university.edu)")
+    }
+
+    // R3 & R4: Verify validation error appears on empty/invalid input
+    func testSubmittingEmptyForm_displaysValidationError() {
+        let submitButton = app.buttons["submitButton"]
+        XCTAssertTrue(submitButton.waitForExistence(timeout: 3))
+        submitButton.tap()
+
+        let errorLabel = app.staticTexts["errorLabel"]
+        XCTAssertTrue(errorLabel.waitForExistence(timeout: 3), "Validation error should appear when name is empty.")
+        XCTAssertEqual(errorLabel.label, "Name is required.")
+
+        // Ensure success label does not appear
+        XCTAssertFalse(app.staticTexts["resultLabel"].exists)
+    }
+
+    // R3 & R4: Verify validation error appears for malformed email
+    func testSubmittingInvalidEmail_displaysEmailValidationError() {
+        let nameField = app.textFields["nameTextField"]
+        let emailField = app.textFields["emailTextField"]
+        let submitButton = app.buttons["submitButton"]
+
+        XCTAssertTrue(nameField.waitForExistence(timeout: 3))
+        nameField.tap()
+        nameField.typeText("Riya")
+
+        emailField.tap()
+        emailField.typeText("not-an-email")
+
+        submitButton.tap()
+
+        let errorLabel = app.staticTexts["errorLabel"]
+        XCTAssertTrue(errorLabel.waitForExistence(timeout: 3))
+        XCTAssertEqual(errorLabel.label, "Enter a valid email address.")
+    }
+}

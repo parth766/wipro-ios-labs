@@ -1,0 +1,138 @@
+import Foundation
+
+// MARK: - R1: Gradebook Using Arrays, Dictionaries, and Safe Optionals
+
+struct Gradebook {
+    private var records: [String: [Int]] = [:]
+
+    mutating func addGrade(_ score: Int, for student: String) {
+        records[student, default: []].append(score)
+    }
+
+    func average(for student: String) -> Double? {
+        guard let scores = records[student], !scores.isEmpty else {
+            return nil
+        }
+        let total = scores.reduce(0, +)
+        return Double(total) / Double(scores.count)
+    }
+
+    func highestGrade(for student: String) -> Int? {
+        return records[student]?.max()
+    }
+}
+
+var gradebook = Gradebook()
+gradebook.addGrade(88, for: "Aarav")
+gradebook.addGrade(94, for: "Aarav")
+gradebook.addGrade(76, for: "Riya")
+
+if let aaravAvg = gradebook.average(for: "Aarav") {
+    print("R1 - Aarav's average: \(aaravAvg)")
+}
+print("R1 - Unknown student average:", gradebook.average(for: "Kabir") ?? 0.0)
+
+// MARK: - R2: Generic Stack Demonstrated with Two Element Types
+
+struct Stack<Element> {
+    private var items: [Element] = []
+
+    var isEmpty: Bool { items.isEmpty }
+    var count: Int { items.count }
+
+    mutating func push(_ item: Element) {
+        items.append(item)
+    }
+
+    @discardableResult
+    mutating func pop() -> Element? {
+        return items.popLast()
+    }
+
+    func peek() -> Element? {
+        return items.last
+    }
+}
+
+// 1. Int Stack
+var intStack = Stack<Int>()
+intStack.push(10)
+intStack.push(20)
+print("R2 - Int Stack peek:", intStack.peek() ?? -1, "| popped:", intStack.pop() ?? -1)
+
+// 2. String Stack
+var stringStack = Stack<String>()
+stringStack.push("Swift")
+stringStack.push("iOS")
+print("R2 - String Stack peek:", stringStack.peek() ?? "none", "| popped:", stringStack.pop() ?? "none")
+
+// MARK: - R3: Fixing a Retain Cycle
+
+class Course {
+    let title: String
+    var instructor: Instructor?
+
+    init(title: String) {
+        self.title = title
+    }
+
+    deinit {
+        print("R3 - Course '\(title)' deallocated")
+    }
+}
+
+class Instructor {
+    let name: String
+    // FIX: `weak` breaks the strong reference cycle between Instructor and Course
+    weak var course: Course?
+
+    init(name: String) {
+        self.name = name
+    }
+
+    deinit {
+        print("R3 - Instructor '\(name)' deallocated")
+    }
+}
+
+do {
+    let swiftCourse = Course(title: "iOS Development")
+    let teacher = Instructor(name: "Prof. Sharma")
+    swiftCourse.instructor = teacher
+    teacher.course = swiftCourse
+} // Both deallocate cleanly here
+
+// MARK: - R4: Throwing Validation Function Handling Two Distinct Errors
+
+enum GradeError: Error {
+    case emptyStudentName
+    case scoreOutOfRange(Int)
+}
+
+func validateGradeEntry(name: String, score: Int) throws -> (String, Int) {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else {
+        throw GradeError.emptyStudentName
+    }
+    guard (0...100).contains(score) else {
+        throw GradeError.scoreOutOfRange(score)
+    }
+    return (trimmed, score)
+}
+
+func testValidation(name: String, score: Int) {
+    do {
+        let valid = try validateGradeEntry(name: name, score: score)
+        print("R4 - Valid entry: \(valid.0) -> \(valid.1)")
+    } catch GradeError.emptyStudentName {
+        print("R4 - Error: Student name cannot be empty.")
+    } catch GradeError.scoreOutOfRange(let badScore) {
+        print("R4 - Error: Score \(badScore) is invalid. Must be between 0 and 100.")
+    } catch {
+        print("R4 - Unexpected error: \(error)")
+    }
+}
+
+testValidation(name: "Diya", score: 91)
+testValidation(name: "   ", score: 85)
+testValidation(name: "Kabir", score: 120)

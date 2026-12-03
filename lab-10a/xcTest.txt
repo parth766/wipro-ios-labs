@@ -1,0 +1,150 @@
+import XCTest
+// @testable import YourAppModuleName
+
+// MARK: - 1. Grade Calculation Tests (Normal, Boundary & Invalid)
+
+final class GradeCalculatorTests: XCTestCase {
+    private var calculator: GradeCalculator!
+
+    override func setUp() {
+        super.setUp()
+        calculator = GradeCalculator()
+    }
+
+    // Normal cases
+    func testLetterGrade_withNormalScores_returnsExpectedLetters() throws {
+        XCTAssertEqual(try calculator.letterGrade(for: 95), "A")
+        XCTAssertEqual(try calculator.letterGrade(for: 84), "B")
+        XCTAssertEqual(try calculator.letterGrade(for: 73), "C")
+        XCTAssertEqual(try calculator.letterGrade(for: 65), "D")
+        XCTAssertEqual(try calculator.letterGrade(for: 42), "F")
+    }
+
+    func testAverage_withValidScores_returnsAccurateMean() throws {
+        let mean = try calculator.average(of: [80, 90, 100])
+        XCTAssertEqual(mean, 90.0, accuracy: 0.001)
+    }
+
+    // Boundary cases (0, 59, 60, 89, 90, 100)
+    func testLetterGrade_atGradeBoundaries_returnsCorrectBoundaryGrades() throws {
+        XCTAssertEqual(try calculator.letterGrade(for: 0), "F")
+        XCTAssertEqual(try calculator.letterGrade(for: 59), "F")
+        XCTAssertEqual(try calculator.letterGrade(for: 60), "D")
+        XCTAssertEqual(try calculator.letterGrade(for: 89), "B")
+        XCTAssertEqual(try calculator.letterGrade(for: 90), "A")
+        XCTAssertEqual(try calculator.letterGrade(for: 100), "A")
+    }
+
+    // Invalid input
+    func testLetterGrade_withOutOfRangeScores_throwsScoreOutOfRange() {
+        XCTAssertThrowsError(try calculator.letterGrade(for: -1)) { error in
+            XCTAssertEqual(error as? GradeCalculatorError, .scoreOutOfRange(-1))
+        }
+        XCTAssertThrowsError(try calculator.letterGrade(for: 101)) { error in
+            XCTAssertEqual(error as? GradeCalculatorError, .scoreOutOfRange(101))
+        }
+    }
+
+    func testAverage_withEmptyArray_throwsEmptyScoresError() {
+        XCTAssertThrowsError(try calculator.average(of: [])) { error in
+            XCTAssertEqual(error as? GradeCalculatorError, .emptyScores)
+        }
+    }
+}
+
+// MARK: - 2. Form Validation Tests (Normal, Boundary & Invalid)
+
+final class RegistrationFormValidatorTests: XCTestCase {
+    private var validator: RegistrationFormValidator!
+
+    override func setUp() {
+        super.setUp()
+        validator = RegistrationFormValidator()
+    }
+
+    // Normal case
+    func testValidate_withValidInput_doesNotThrow() {
+        XCTAssertNoThrow(try validator.validate(name: "Aarav Sharma", email: "aarav@university.edu", age: 21))
+    }
+
+    // Boundary cases (minimum age 16, maximum age 100)
+    func testValidate_atMinimumAndMaximumAges_doesNotThrow() {
+        XCTAssertNoThrow(try validator.validate(name: "Diya", email: "diya@example.com", age: 16))
+        XCTAssertNoThrow(try validator.validate(name: "Senior", email: "senior@example.com", age: 100))
+    }
+
+    // Invalid inputs
+    func testValidate_withWhitespaceOnlyName_throwsEmptyNameError() {
+        XCTAssertThrowsError(try validator.validate(name: "   ", email: "user@example.com", age: 20)) { error in
+            XCTAssertEqual(error as? RegistrationValidationError, .emptyName)
+        }
+    }
+
+    func testValidate_withMalformedEmail_throwsInvalidEmailError() {
+        XCTAssertThrowsError(try validator.validate(name: "Riya", email: "riya-at-example.com", age: 20)) { error in
+            XCTAssertEqual(error as? RegistrationValidationError, .invalidEmail)
+        }
+        XCTAssertThrowsError(try validator.validate(name: "Riya", email: "riya@.com", age: 20)) { error in
+            XCTAssertEqual(error as? RegistrationValidationError, .invalidEmail)
+        }
+    }
+
+    func testValidate_withAgeOutsideAllowedRange_throwsAgeOutOfRangeError() {
+        XCTAssertThrowsError(try validator.validate(name: "Kabir", email: "kabir@example.com", age: 15)) { error in
+            XCTAssertEqual(error as? RegistrationValidationError, .ageOutOfRange)
+        }
+        XCTAssertThrowsError(try validator.validate(name: "Kabir", email: "kabir@example.com", age: 101)) { error in
+            XCTAssertEqual(error as? RegistrationValidationError, .ageOutOfRange)
+        }
+    }
+}
+
+// MARK: - 3. ViewModel Tests with Injected Fake Service (R2 & R5)
+
+@MainActor
+final class CourseListViewModelTests: XCTestCase {
+    private enum FakeError: LocalizedError {
+        case offline
+        var errorDescription: String? { "No internet connection." }
+    }
+
+    /// R5: Fake service injected instead of hitting a live API
+    private struct FakeCourseService: CourseFetching {
+        let result: Result<[Course], Error>
+
+        func fetchCourses() async throws -> [Course] {
+            try result.get()
+        }
+    }
+
+    // Normal case
+    func testLoadCourses_whenServiceReturnsCourses_updatesStateToLoaded() async {
+        let sample = [
+            Course(id: "CS101", title: "iOS Development"),
+            Course(id: "CS102", title: "Swift Concurrency")
+        ]
+        let viewModel = CourseListViewModel(service: FakeCourseService(result: .success(sample)))
+
+        await viewModel.loadCourses()
+
+        XCTAssertEqual(viewModel.state, .loaded(sample))
+    }
+
+    // Boundary case (empty array)
+    func testLoadCourses_whenServiceReturnsEmptyList_updatesStateToEmpty() async {
+        let viewModel = CourseListViewModel(service: FakeCourseService(result: .success([])))
+
+        await viewModel.loadCourses()
+
+        XCTAssertEqual(viewModel.state, .empty)
+    }
+
+    // Failure / invalid-response case
+    func testLoadCourses_whenServiceThrowsError_updatesStateToFailedWithMessage() async {
+        let viewModel = CourseListViewModel(service: FakeCourseService(result: .failure(FakeError.offline)))
+
+        await viewModel.loadCourses()
+
+        XCTAssertEqual(viewModel.state, .failed("No internet connection."))
+    }
+}
